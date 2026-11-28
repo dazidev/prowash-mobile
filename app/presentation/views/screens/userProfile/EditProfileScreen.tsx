@@ -100,9 +100,6 @@ export const EditProfileScreen = () => {
                 }
               />
             )}
-            {!fieldValue.phoneNumber && (
-              <ButtomCustom title="Add phone number" colorTitle="#11bf22" />
-            )}
 
             <TouchableOpacity
               onPress={onSave}
@@ -133,14 +130,22 @@ export const EditProfileScreen = () => {
               colorTitle="black"
               onPress={() => navigation.navigate('ChangePassword')}
             />
-            {/*<ButtomCustom
-              title="Change email"
+            <ButtomCustom
+              title={
+                fieldValue.phoneNumber
+                  ? 'Change phone number'
+                  : 'Add phone number'
+              }
               colorTitle="black"
-            />*/}
-            {!fieldValue.phoneNumber && ( //cambiar cuando ya este funcionando lo del número
-              <ButtomCustom title="Change phone number" colorTitle="black" />
-            )}
-            <ButtomCustom title="Delete account" colorTitle="red" />
+              disabled
+              subtitle="Coming soon"
+            />
+            <ButtomCustom
+              title="Delete account"
+              colorTitle="red"
+              disabled
+              subtitle="Coming soon"
+            />
           </View>
         </ScrollView>
       </View>
