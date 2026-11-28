@@ -51,7 +51,7 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
           console.warn('Unable to complete the remote logout.');
         } finally {
           try {
-            await PushNotificationService.deleteAndroidToken();
+            await PushNotificationService.deleteDeviceToken();
           } catch {
             console.warn('Unable to delete the push token.');
           }

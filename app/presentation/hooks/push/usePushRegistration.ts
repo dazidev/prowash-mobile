@@ -12,7 +12,11 @@ export function usePushRegistration(status: AuthStatus, userId?: string) {
   }, []);
 
   useEffect(() => {
-    if (Platform.OS !== 'android' || status !== 'authenticated' || !userId) {
+    if (
+      (Platform.OS !== 'android' && Platform.OS !== 'ios') ||
+      status !== 'authenticated' ||
+      !userId
+    ) {
       return;
     }
 
@@ -40,7 +44,7 @@ export function usePushRegistration(status: AuthStatus, userId?: string) {
           const shouldRequestPermission = !permissionRequested;
           permissionRequested = true;
 
-          const tokenResponse = await PushNotificationService.getAndroidToken(
+          const tokenResponse = await PushNotificationService.getDeviceToken(
             shouldRequestPermission,
           );
 
@@ -54,8 +58,7 @@ export function usePushRegistration(status: AuthStatus, userId?: string) {
           }
 
           if (!tokenResponse.data) {
-            const response =
-              await PushNotificationService.deactivateAndroidDevice();
+            const response = await PushNotificationService.deactivateDevice();
 
             if (active && !response.success) {
               console.warn('Unable to deactivate push notifications.');
@@ -64,7 +67,7 @@ export function usePushRegistration(status: AuthStatus, userId?: string) {
             return;
           }
 
-          const response = await PushNotificationService.registerAndroidToken(
+          const response = await PushNotificationService.registerDeviceToken(
             tokenResponse.data,
           );
 
@@ -92,11 +95,9 @@ export function usePushRegistration(status: AuthStatus, userId?: string) {
     stopRef.current = stop;
 
     try {
-      unsubscribeToken = PushNotificationService.subscribeToAndroidTokenRefresh(
-        () => {
-          synchronize();
-        },
-      );
+      unsubscribeToken = PushNotificationService.subscribeToTokenRefresh(() => {
+        synchronize();
+      });
 
       appStateSubscription = AppState.addEventListener('change', nextState => {
         if (nextState === 'active') {

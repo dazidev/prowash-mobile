@@ -9,7 +9,7 @@
 	<key>PLIST_VERSION</key>
 	<string>1</string>
 	<key>BUNDLE_ID</key>
-	<string>org.reactjs.native.example.prowash-app-mobile</string>
+	<string>com.prowash365.dev</string>
 	<key>PROJECT_ID</key>
 	<string>prowash365-222b8</string>
 	<key>STORAGE_BUCKET</key>
@@ -25,6 +25,6 @@
 	<key>IS_SIGNIN_ENABLED</key>
 	<true></true>
 	<key>GOOGLE_APP_ID</key>
-	<string>1:622325534764:ios:4ef9129339c6c15d4bc189</string>
+	<string>1:622325534764:ios:ad32bf3231b4c15a4bc189</string>
 </dict>
 </plist>

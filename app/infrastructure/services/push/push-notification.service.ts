@@ -7,6 +7,12 @@ import {
   onTokenRefresh,
 } from '@react-native-firebase/messaging';
 
+import {
+  checkNotifications,
+  requestNotifications,
+  RESULTS,
+} from 'react-native-permissions';
+
 import type {
   PushDeviceDeactivation,
   PushDeviceRegistration,
@@ -44,34 +50,36 @@ export class PushNotificationService {
     return result === PermissionsAndroid.RESULTS.GRANTED;
   }
 
-  static async getAndroidToken(
+  static async getDeviceToken(
     requestPermission = true,
   ): Promise<ServiceResponse<string | null>> {
-    if (Platform.OS !== 'android') {
-      return { success: true, data: null };
-    }
-
     try {
-      let hasPermission = true;
+      if (Platform.OS === 'ios') {
+        const { status } = requestPermission
+          ? await requestNotifications(['alert', 'badge', 'sound'])
+          : await checkNotifications();
 
-      if (Number(Platform.Version) >= 33) {
-        hasPermission = requestPermission
-          ? await this.requestAndroidPermission()
-          : await PermissionsAndroid.check(
-              PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
-            );
-      }
+        if (status !== RESULTS.GRANTED) {
+          return { success: true, data: null };
+        }
+      } else if (Platform.OS === 'android') {
+        const hasPermission =
+          Number(Platform.Version) < 33 ||
+          (requestPermission
+            ? await this.requestAndroidPermission()
+            : await PermissionsAndroid.check(
+                PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+              ));
 
-      if (!hasPermission) {
+        if (!hasPermission) {
+          return { success: true, data: null };
+        }
+      } else {
         return { success: true, data: null };
       }
 
       const token = await getToken(getMessaging());
-
-      return {
-        success: true,
-        data: token,
-      };
+      return { success: true, data: token };
     } catch {
       return {
         success: false,
@@ -80,10 +88,10 @@ export class PushNotificationService {
     }
   }
 
-  static subscribeToAndroidTokenRefresh(
+  static subscribeToTokenRefresh(
     callback: (token: string) => void | Promise<void>,
   ): () => void {
-    if (Platform.OS !== 'android') {
+    if (Platform.OS !== 'android' && Platform.OS !== 'ios') {
       return () => {};
     }
 
@@ -96,18 +104,18 @@ export class PushNotificationService {
     });
   }
 
-  static async deleteAndroidToken(): Promise<void> {
-    if (Platform.OS !== 'android') {
+  static async deleteDeviceToken(): Promise<void> {
+    if (Platform.OS !== 'android' && Platform.OS !== 'ios') {
       return;
     }
 
     await deleteToken(getMessaging());
   }
 
-  static async registerAndroidToken(
+  static async registerDeviceToken(
     fcmToken: string,
   ): Promise<ServiceResponse<PushDeviceRegistration>> {
-    if (Platform.OS !== 'android') {
+    if (Platform.OS !== 'android' && Platform.OS !== 'ios') {
       return { success: true };
     }
 
@@ -116,7 +124,7 @@ export class PushNotificationService {
         '/api/user/push-device',
         {
           fcmToken,
-          platform: 'ANDROID',
+          platform: Platform.OS === 'ios' ? 'IOS' : 'ANDROID',
         },
       );
 
@@ -129,10 +137,10 @@ export class PushNotificationService {
     }
   }
 
-  static async deactivateAndroidDevice(): Promise<
+  static async deactivateDevice(): Promise<
     ServiceResponse<PushDeviceDeactivation>
   > {
-    if (Platform.OS !== 'android') {
+    if (Platform.OS !== 'android' && Platform.OS !== 'ios') {
       return { success: true };
     }
 
