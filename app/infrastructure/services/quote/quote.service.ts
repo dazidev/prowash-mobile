@@ -15,9 +15,14 @@ export class QuoteService {
     sessionVersion: number,
   ): Promise<ServiceResponse<undefined>> {
     try {
-      await api.post<void>(`/api/user/order-package/${houseId}`, packageInfo, {
-        authSessionVersion: sessionVersion,
-      });
+      await api.post<void>(
+        `/api/user/order-package/${houseId}`,
+        {
+          packageId: packageInfo.packageId,
+          packagePriceId: packageInfo.packagePriceId,
+        },
+        { authSessionVersion: sessionVersion },
+      );
 
       return {
         success: true,

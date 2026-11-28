@@ -36,7 +36,7 @@ export const SelectHomeScreen = ({ route, navigation }: Props) => {
   const mountedRef = useRef(true);
   const scopeRef = useRef<RequestScope | null>(null);
   const notifRef = useRef<TopNotificationHandle>(null);
-  const intent = `${route.key}:${packageInfo.packageId}:${packageInfo.initialPrice}:${packageInfo.range}`;
+  const intent = `${route.key}:${packageInfo.packageId}:${packageInfo.packagePriceId}`;
 
   useEffect(() => {
     mountedRef.current = true;

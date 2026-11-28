@@ -30,6 +30,5 @@ export interface PackageResponse {
 
 export interface PackageInfo {
   packageId: string;
-  initialPrice: number;
-  range: number;
+  packagePriceId: string;
 }

@@ -38,8 +38,7 @@ export const ServiceCard = ({ packageInfo, onSelectPackage }: Props) => {
     if (selectedPrice) {
       const packageSelected = {
         packageId: packageInfo.id,
-        initialPrice: +selectedPrice.price,
-        range: +selectedPrice.name,
+        packagePriceId: selectedPrice.id,
       };
 
       onSelectPackage(packageSelected);

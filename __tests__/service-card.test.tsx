@@ -101,8 +101,7 @@ test('the lowest price is selected and produces the expected quote payload', asy
   });
   expect(onSelectPackage).toHaveBeenCalledWith({
     packageId: 'package-a',
-    initialPrice: 100,
-    range: 1000,
+    packagePriceId: 'small',
   });
 });
 
@@ -119,8 +118,7 @@ test('selecting another range updates its price and the quote payload', async ()
   });
   expect(onSelectPackage).toHaveBeenCalledWith({
     packageId: 'package-a',
-    initialPrice: 200,
-    range: 2000,
+    packagePriceId: 'medium',
   });
 });
 
@@ -141,8 +139,7 @@ test('catalog updates retain a valid selection and use its current price', async
   });
   expect(onSelectPackage).toHaveBeenCalledWith({
     packageId: 'package-a',
-    initialPrice: 250,
-    range: 2000,
+    packagePriceId: 'medium',
   });
 });
 
@@ -156,8 +153,7 @@ test('removing the selected price falls back to the lowest remaining price', asy
   });
   expect(onSelectPackage).toHaveBeenCalledWith({
     packageId: 'package-a',
-    initialPrice: 200,
-    range: 2000,
+    packagePriceId: 'medium',
   });
   await updatePrices(prices);
   expect(range('medium').props.accessibilityState.selected).toBe(true);
@@ -191,8 +187,7 @@ test('loading prices after an empty response enables a valid quote', async () =>
   });
   expect(onSelectPackage).toHaveBeenCalledWith({
     packageId: 'package-a',
-    initialPrice: 200,
-    range: 2000,
+    packagePriceId: 'medium',
   });
 });
 
@@ -205,7 +200,6 @@ test('a zero price remains available and selectable', async () => {
   });
   expect(onSelectPackage).toHaveBeenCalledWith({
     packageId: 'package-a',
-    initialPrice: 0,
-    range: 1000,
+    packagePriceId: 'small',
   });
 });

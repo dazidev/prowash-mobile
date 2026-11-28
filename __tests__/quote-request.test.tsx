@@ -133,7 +133,7 @@ const route: React.ComponentProps<typeof SelectHomeScreen>['route'] = {
   key: 'select-house',
   name: 'SelectHouse',
   params: {
-    packageInfo: { packageId: 'package-a', initialPrice: 100, range: 2000 },
+    packageInfo: { packageId: 'package-a', packagePriceId: 'price-a' },
   },
 };
 const navigation = mockNavigation as unknown as React.ComponentProps<
@@ -233,6 +233,26 @@ test('requires a valid selected house before sending a quote request', async () 
   expect(mutation).not.toHaveBeenCalled();
 });
 
+test('the quote service sends only catalog identifiers even if extra properties are present', async () => {
+  const packageInfo = {
+    packageId: 'package-a',
+    packagePriceId: 'price-a',
+    initialPrice: 1,
+    range: 99999,
+    userId: 'another-user',
+  };
+  const result = await QuoteService.createPackageOrder(
+    'house-a',
+    packageInfo,
+    AuthSessionService.getVersion(),
+  );
+  expect(result.success).toBe(true);
+  expect(JSON.parse(mutation.mock.calls[0][0].data as string)).toEqual({
+    packageId: 'package-a',
+    packagePriceId: 'price-a',
+  });
+});
+
 test('rapid presses send once, lock selection and navigate once after confirmation', async () => {
   const pending = deferred<AxiosResponse>();
   mutation.mockReturnValue(pending.promise);
@@ -249,6 +269,10 @@ test('rapid presses send once, lock selection and navigate once after confirmati
   expect(mutation.mock.calls[0][0]).toMatchObject({
     url: '/api/user/order-package/house-a',
     authSessionVersion: AuthSessionService.getVersion(),
+  });
+  expect(JSON.parse(mutation.mock.calls[0][0].data as string)).toEqual({
+    packageId: 'package-a',
+    packagePriceId: 'price-a',
   });
   expect(button().props.accessibilityState).toEqual({
     disabled: true,
@@ -428,22 +452,28 @@ test('a response from the previous account cannot affect the new session', async
   expect(await TokenService.getAccessToken()).toBe('access-b');
 });
 
-test('changing the requested package suppresses the old response', async () => {
-  const request = await beginRequest();
-  const nextRoute = {
-    ...route,
-    params: {
-      packageInfo: { ...route.params.packageInfo, packageId: 'package-b' },
-    },
-  };
-  await act(async () => {
-    renderer!.update(
-      <SelectHomeScreen route={nextRoute} navigation={navigation} />,
-    );
-  });
-  await request.finish();
-  expect(mockNavigation.goBack).not.toHaveBeenCalled();
-  expect(Alert.alert).not.toHaveBeenCalled();
-  expect(mockNotify).not.toHaveBeenCalled();
-  expect(button().props.disabled).toBe(false);
-});
+test.each([
+  { packageId: 'package-b', packagePriceId: 'price-b' },
+  { packageId: 'package-a', packagePriceId: 'price-b' },
+])(
+  'changing the selected package or price suppresses the old response: %j',
+  async packageInfo => {
+    const request = await beginRequest();
+    const nextRoute = {
+      ...route,
+      params: {
+        packageInfo,
+      },
+    };
+    await act(async () => {
+      renderer!.update(
+        <SelectHomeScreen route={nextRoute} navigation={navigation} />,
+      );
+    });
+    await request.finish();
+    expect(mockNavigation.goBack).not.toHaveBeenCalled();
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(mockNotify).not.toHaveBeenCalled();
+    expect(button().props.disabled).toBe(false);
+  },
+);
