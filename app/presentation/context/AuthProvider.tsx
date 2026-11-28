@@ -5,6 +5,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { Alert } from 'react-native';
 
 import { AuthContext } from './AuthContext';
 
@@ -14,6 +15,7 @@ import { AuthEventService } from '../../infrastructure/services/auth/auth-event.
 import { AuthSessionService } from '../../infrastructure/services/auth/auth-session.service';
 import { PushNotificationService } from '../../infrastructure/services/push/push-notification.service';
 import { getPendingRefreshToken } from '../../infrastructure/config/axios.config';
+import { UserService } from '../../infrastructure/services/user.service';
 
 import type { AuthStatus, AuthTokens, User } from '../../domain';
 import { usePushRegistration } from '../hooks/push/usePushRegistration';
@@ -28,6 +30,8 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
 
   const { stopPushRegistration } = usePushRegistration(status, user?.id);
   const logoutTaskRef = useRef<Promise<void> | null>(null);
+  const passwordUpdateRef = useRef<number | null>(null);
+  const pendingExpirationRef = useRef(false);
 
   const endSession = useCallback(
     (revokeSession: boolean): Promise<void> => {
@@ -39,6 +43,8 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
         AuthSessionService.getVersion(),
       );
       const logoutVersion = AuthSessionService.beginLogout();
+      passwordUpdateRef.current = null;
+      pendingExpirationRef.current = false;
       const storedRefreshToken = TokenService.getRefreshToken();
       const clearingTokens = TokenService.clearTokens(logoutVersion);
 
@@ -105,6 +111,49 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
   const logoutLocal = useCallback(() => endSession(false), [endSession]);
 
   const logoutUser = useCallback(() => endSession(true), [endSession]);
+
+  const changePassword = useCallback(
+    async (
+      currentPassword: string,
+      newPassword: string,
+      repeatNewPassword: string,
+      sessionVersion: number,
+    ) => {
+      if (
+        !AuthSessionService.isCurrent(sessionVersion) ||
+        passwordUpdateRef.current !== null
+      )
+        return;
+      passwordUpdateRef.current = sessionVersion;
+      pendingExpirationRef.current = false;
+      try {
+        const result = await UserService.changeUserPassword(
+          currentPassword,
+          newPassword,
+          repeatNewPassword,
+          sessionVersion,
+        );
+        if (!AuthSessionService.isCurrent(sessionVersion)) return;
+        if (result.success) {
+          Alert.alert(
+            'Password changed',
+            'Sign in again with your new password. Your other sessions have also been signed out.',
+          );
+          await logoutLocal();
+        }
+        return result;
+      } finally {
+        if (passwordUpdateRef.current === sessionVersion) {
+          passwordUpdateRef.current = null;
+          const expired = pendingExpirationRef.current;
+          pendingExpirationRef.current = false;
+          if (expired && AuthSessionService.isCurrent(sessionVersion))
+            await logoutLocal();
+        }
+      }
+    },
+    [logoutLocal],
+  );
 
   const startSession = useCallback(
     async (
@@ -216,10 +265,13 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
   }, [checkAuthStatus]);
 
   useEffect(() => {
-    const unsubscribe = AuthEventService.subscribe(
-      'session-expired',
-      logoutLocal,
-    );
+    const unsubscribe = AuthEventService.subscribe('session-expired', () => {
+      if (passwordUpdateRef.current === AuthSessionService.getVersion()) {
+        pendingExpirationRef.current = true;
+        return;
+      }
+      logoutLocal();
+    });
 
     return unsubscribe;
   }, [logoutLocal]);
@@ -234,6 +286,7 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
         startSession,
         completeEmailVerification,
         logoutUser,
+        changePassword,
       }}
     >
       {children}

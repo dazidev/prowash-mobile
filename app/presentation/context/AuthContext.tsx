@@ -1,7 +1,13 @@
 import { createContext } from 'react';
 
 //* tipiado.
-import type { AuthStatus, AuthTokens, User } from '../../domain';
+import type {
+  AuthStatus,
+  AuthTokens,
+  PasswordChanged,
+  ServiceResponse,
+  User,
+} from '../../domain';
 
 export interface AuthState {
   status: AuthStatus;
@@ -18,6 +24,12 @@ export interface AuthState {
     sessionVersion: number,
   ) => boolean;
   logoutUser: () => Promise<void>;
+  changePassword: (
+    currentPassword: string,
+    newPassword: string,
+    repeatNewPassword: string,
+    sessionVersion: number,
+  ) => Promise<ServiceResponse<PasswordChanged> | undefined>;
 }
 
 export const AuthContext = createContext<AuthState>({
@@ -28,4 +40,5 @@ export const AuthContext = createContext<AuthState>({
   startSession: async () => false,
   completeEmailVerification: () => false,
   logoutUser: async () => {},
+  changePassword: async () => undefined,
 });

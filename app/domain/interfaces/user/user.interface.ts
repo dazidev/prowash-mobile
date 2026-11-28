@@ -5,14 +5,14 @@ export interface UserRegisterInterface {
   password: string;
 }
 
-export interface UserEditInfoResponseInterface {
-  success: boolean;
-  data: {
-    name: string;
-    lastname: string;
-    email: string;
-    contact_number: string;
-  };
+export interface UpdatedProfile {
+  id: string;
+  name: string;
+  lastname: string;
+}
+
+export interface PasswordChanged {
+  passwordChanged: true;
 }
 
 export interface UserHouse {

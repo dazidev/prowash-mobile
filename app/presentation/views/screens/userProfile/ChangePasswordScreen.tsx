@@ -5,6 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import { InputCustom } from '../../components/InputCustom';
 import ChangePasswordViewModel from '../../../viewmodels/userProfile/ChangePasswordViewModel';
 import { useRef } from 'react';
+import { AuthSessionService } from '../../../../infrastructure/services/auth/auth-session.service';
 import TopNotification, {
   TopNotificationHandle,
 } from '../../components/overlays/TopNotification';
@@ -27,17 +28,16 @@ export const ChangePasswordScreen = () => {
     verifiedFormatPassword,
     changes,
     saveChanges,
-    setChanges,
+    isSaving,
   } = ChangePasswordViewModel();
   const notifRef = useRef<TopNotificationHandle>(null);
 
   const onSave = async () => {
+    const sessionVersion = AuthSessionService.getVersion();
     const result = await saveChanges();
+    if (!result || !AuthSessionService.isCurrent(sessionVersion)) return;
     if (!result.success)
       return notifRef.current?.show(result.message!, 'error');
-
-    notifRef.current?.show('Changes saved successfully', 'success');
-    setChanges(false);
   };
 
   return (
@@ -64,6 +64,7 @@ export const ChangePasswordScreen = () => {
             onChangeText={value => validateField(value, 'password')}
             password={true}
             error={fieldError.password}
+            editable={!isSaving}
             onBlur={() =>
               verifiedFormatPassword(fieldValue.password, 'password')
             }
@@ -75,6 +76,7 @@ export const ChangePasswordScreen = () => {
             onChangeText={value => validateField(value, 'newPassword')}
             password={true}
             error={fieldError.newPassword}
+            editable={!isSaving}
             onBlur={() =>
               verifiedFormatPassword(fieldValue.newPassword, 'newPassword')
             }
@@ -86,6 +88,7 @@ export const ChangePasswordScreen = () => {
             onChangeText={value => validateField(value, 'repeatNewPassword')}
             password={true}
             error={fieldError.repeatNewPassword}
+            editable={!isSaving}
             onBlur={() =>
               verifiedFormatPassword(
                 fieldValue.repeatNewPassword,
@@ -99,20 +102,21 @@ export const ChangePasswordScreen = () => {
             style={[
               styles.saveButton,
               {
-                backgroundColor: changes
-                  ? colors.principalGreen
-                  : colors.bgInactive,
+                backgroundColor:
+                  changes && !isSaving
+                    ? colors.principalGreen
+                    : colors.bgInactive,
               },
             ]}
-            disabled={!changes}
+            disabled={!changes || isSaving}
           >
             <Text
               style={[
                 styles.saveText,
-                { color: changes ? 'black' : colors.itemInactive },
+                (!changes || isSaving) && styles.saveTextDisabled,
               ]}
             >
-              Save
+              {isSaving ? 'Saving...' : 'Save'}
             </Text>
           </TouchableOpacity>
         </View>
@@ -122,6 +126,7 @@ export const ChangePasswordScreen = () => {
 };
 
 const styles = StyleSheet.create({
+  saveTextDisabled: { color: colors.itemInactive },
   conainer: {
     display: 'flex',
     flex: 1,

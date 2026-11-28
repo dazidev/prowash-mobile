@@ -1,9 +1,8 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { AuthContext } from '../../context/AuthContext';
-import { UserService } from '../../../infrastructure';
-
-//* tipiado.
-import type { UserEditInfoResponseInterface } from '../../../domain';
+import { UserService } from '../../../infrastructure/services/user.service';
+import { AuthSessionService } from '../../../infrastructure/services/auth/auth-session.service';
+import type { ServiceResponse, UpdatedProfile } from '../../../domain';
 
 export const EditProfileViewModel = () => {
   const { user, setUser } = useContext(AuthContext);
@@ -13,49 +12,90 @@ export const EditProfileViewModel = () => {
     email: user?.email ?? '',
     phoneNumber: user?.phoneNumber ?? '',
   });
-  const [changes, setChanges] = useState(false);
-  const [error, setError] = useState({
-    name: '',
-    lastname: '',
-  });
+  const [error, setError] = useState({ name: '', lastname: '' });
+  const [isSaving, setIsSaving] = useState(false);
+  const savingRef = useRef(false);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    if (
-      fieldValue?.name === user?.name &&
-      fieldValue?.lastname === user?.lastname
-    ) {
-      setChanges(false);
-    } else if (fieldValue?.name === '' || fieldValue?.lastname === '') {
-      setChanges(false);
-    } else setChanges(true);
-  }, [fieldValue, user?.name, user?.lastname]);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
-  const validateText = (text: string, option: string) => {
-    setError(prev => ({ ...prev, [option]: '' }));
+  const name = fieldValue.name.trim();
+  const lastname = fieldValue.lastname.trim();
+  const changes = name !== user?.name || lastname !== user?.lastname;
 
-    const onlyLetters = text.replace(/[^A-Za-z\s]/g, '');
-    setFieldValue(prev => ({ ...prev, [option]: onlyLetters }));
-
-    const optionName = option === 'name' ? 'Name' : 'Last name';
-    if (onlyLetters === '')
-      setError(prev => ({ ...prev, [option]: `*${optionName} is required.` }));
+  const validateText = (text: string, option: 'name' | 'lastname') => {
+    setFieldValue(previous => ({ ...previous, [option]: text }));
+    setError(previous => ({ ...previous, [option]: '' }));
   };
 
-  const saveChanges = async () => {
-    if (fieldValue?.name !== '' && fieldValue?.lastname !== '') {
-      const response: UserEditInfoResponseInterface =
-        await UserService.editPersonalInfo(
-          user?.id as string,
-          fieldValue.name,
-          fieldValue.lastname,
-        );
-      if (response.success) {
-        setUser({
-          ...user!,
-          name: response.data.name,
-          lastname: response.data.lastname,
-        });
+  const saveChanges = async (): Promise<
+    ServiceResponse<UpdatedProfile> | undefined
+  > => {
+    if (savingRef.current || !mountedRef.current || !user) return;
+    const sessionVersion = AuthSessionService.getVersion();
+    if (!AuthSessionService.isCurrent(sessionVersion)) return;
+
+    const errors = {
+      name:
+        name.length < 2 || name.length > 50
+          ? 'First name must have 2 to 50 characters.'
+          : '',
+      lastname:
+        lastname.length < 2 || lastname.length > 50
+          ? 'Last name must have 2 to 50 characters.'
+          : '',
+    };
+    setError(errors);
+    if (errors.name || errors.lastname) {
+      return {
+        success: false,
+        message: 'Please review the highlighted fields.',
+      };
+    }
+
+    savingRef.current = true;
+    setIsSaving(true);
+    try {
+      const result = await UserService.editPersonalInfo(
+        name,
+        lastname,
+        sessionVersion,
+      );
+      if (!mountedRef.current || !AuthSessionService.isCurrent(sessionVersion))
+        return;
+      if (!result.success) return result;
+      if (!result.data || result.data.id !== user.id) {
+        return {
+          success: false,
+          message: 'Unable to confirm your profile changes.',
+        };
       }
+      setUser({
+        ...user,
+        name: result.data.name,
+        lastname: result.data.lastname,
+      });
+      setFieldValue(previous => ({
+        ...previous,
+        name: result.data!.name,
+        lastname: result.data!.lastname,
+      }));
+      return result;
+    } catch {
+      if (mountedRef.current && AuthSessionService.isCurrent(sessionVersion)) {
+        return {
+          success: false,
+          message: 'Unable to save your changes. Please try again.',
+        };
+      }
+    } finally {
+      savingRef.current = false;
+      if (mountedRef.current) setIsSaving(false);
     }
   };
 
@@ -65,6 +105,7 @@ export const EditProfileViewModel = () => {
     error,
     validateText,
     changes,
+    isSaving,
     saveChanges,
   };
 };

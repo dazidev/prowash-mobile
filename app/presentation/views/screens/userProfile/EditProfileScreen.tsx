@@ -1,5 +1,4 @@
 import {
-  Dimensions,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,7 +11,6 @@ import CleaningBackground from '../../components/CleaningBackground';
 import { InputCustom } from '../../components/InputCustom';
 import { EditProfileViewModel } from '../../../viewmodels/userProfile/EditProfileViewModel';
 import { ButtomCustom } from '../../components/ButtomCustom';
-import { NotificationCustom } from '../../components/NotificationCustom';
 import TopNotification, {
   TopNotificationHandle,
 } from '../../components/overlays/TopNotification';
@@ -35,13 +33,19 @@ export const EditProfileScreen = () => {
     validateText,
     changes,
     saveChanges,
+    isSaving,
   } = EditProfileViewModel();
   const notifRef = useRef<TopNotificationHandle>(null);
 
-  const onSave = () => {
-    // TODO: EL NOTIFREF NO PUEDE IR ACA, MANEJAR LOS ERRORES.
-    notifRef.current?.show('Changes saved successfully', 'success');
-    saveChanges();
+  const onSave = async () => {
+    const result = await saveChanges();
+    if (!result) return;
+    notifRef.current?.show(
+      result.success
+        ? 'Changes saved successfully'
+        : result.message ?? 'Unable to save your changes.',
+      result.success ? 'success' : 'error',
+    );
   };
 
   return (
@@ -68,12 +72,14 @@ export const EditProfileScreen = () => {
               value={fieldValue.name}
               onChangeText={text => validateText(text, 'name')}
               error={error.name}
+              editable={!isSaving}
             />
             <InputCustom
               title={'Last name*'}
               value={fieldValue.lastname}
               onChangeText={text => validateText(text, 'lastname')}
               error={error.lastname}
+              editable={!isSaving}
             />
             <InputCustom
               title={'Email*'}
@@ -87,6 +93,7 @@ export const EditProfileScreen = () => {
             {fieldValue.phoneNumber && (
               <InputCustom
                 title={'Phone number'}
+                block={true}
                 value={fieldValue.phoneNumber}
                 onChangeText={text =>
                   setFieldValue(prev => ({ ...prev, phoneNumber: text }))
@@ -101,17 +108,17 @@ export const EditProfileScreen = () => {
               onPress={onSave}
               style={[
                 styles.saveButton,
-                { backgroundColor: changes ? '#c8ff01' : '#efefef' },
+                (!changes || isSaving) && styles.saveButtonDisabled,
               ]}
-              disabled={!changes}
+              disabled={!changes || isSaving}
             >
               <Text
                 style={[
                   styles.saveText,
-                  { color: changes ? 'black' : '#a8a6a6' },
+                  (!changes || isSaving) && styles.saveTextDisabled,
                 ]}
               >
-                Save
+                {isSaving ? 'Saving...' : 'Save'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -141,9 +148,9 @@ export const EditProfileScreen = () => {
   );
 };
 
-const { width, height } = Dimensions.get('window');
-
 const styles = StyleSheet.create({
+  saveButtonDisabled: { backgroundColor: '#efefef' },
+  saveTextDisabled: { color: '#a8a6a6' },
   container: {
     display: 'flex',
     flex: 1,

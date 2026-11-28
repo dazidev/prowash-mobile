@@ -1,108 +1,112 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { AuthContext } from '../../context/AuthContext';
-import { regularExp } from '../../../domain';
-import { UserService } from '../../../infrastructure';
-import { getErrorUtil, ServerErrorCode } from '../../../shared';
+import { AuthSessionService } from '../../../infrastructure/services/auth/auth-session.service';
+import type { PasswordChanged, ServiceResponse } from '../../../domain';
 
 type FieldKey = 'password' | 'newPassword' | 'repeatNewPassword';
+type PasswordFields = Record<FieldKey, string>;
+const emptyFields: PasswordFields = {
+  password: '',
+  newPassword: '',
+  repeatNewPassword: '',
+};
+const passwordPattern = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).{8,}$/;
 
-type PropsPass = Record<FieldKey, string>;
+function getErrors(fields: PasswordFields): PasswordFields {
+  return {
+    password: fields.password ? '' : 'Enter your current password.',
+    newPassword:
+      !passwordPattern.test(fields.newPassword) ||
+      fields.newPassword.length > 72
+        ? 'Use 8 to 72 characters with uppercase, lowercase, a number and a symbol.'
+        : fields.newPassword === fields.password
+        ? 'Choose a different password.'
+        : '',
+    repeatNewPassword:
+      fields.repeatNewPassword === fields.newPassword &&
+      fields.repeatNewPassword
+        ? ''
+        : 'The new passwords do not match.',
+  };
+}
 
 const ChangePasswordViewModel = () => {
-  const { user } = useContext(AuthContext);
-  const [fieldValue, setFieldValue] = useState<PropsPass>({
-    password: '',
-    newPassword: '',
-    repeatNewPassword: '',
+  const { changePassword } = useContext(AuthContext);
+  const [fieldValue, setFieldValue] = useState<PasswordFields>({
+    ...emptyFields,
   });
-  const [fieldError, setFieldError] = useState<PropsPass>({
-    password: '',
-    newPassword: '',
-    repeatNewPassword: '',
+  const [fieldError, setFieldError] = useState<PasswordFields>({
+    ...emptyFields,
   });
-  const [changes, setChanges] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const savingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const changes = Object.values(getErrors(fieldValue)).every(value => !value);
 
   useEffect(() => {
-    if (!regularExp.password.test(fieldValue.password))
-      return setChanges(false);
-    if (!regularExp.password.test(fieldValue.newPassword))
-      return setChanges(false);
-    if (fieldValue.newPassword === fieldValue.password)
-      return setChanges(false);
-    if (fieldValue.newPassword !== fieldValue.repeatNewPassword)
-      return setChanges(false);
-    return setChanges(true);
-  }, [
-    fieldValue.password,
-    fieldValue.newPassword,
-    fieldValue.repeatNewPassword,
-  ]);
-
-  const verifiedFormatPassword = (value: string, field: FieldKey) => {
-    if (field === 'password' || field === 'newPassword') {
-      if (!regularExp.password.test(value)) {
-        setFieldError(prev => ({
-          ...prev,
-          [field]:
-            '*The password must be at least 8 characters long and include an uppercase letter, a lowercase letter, a number, and a symbol.',
-        }));
-      }
-    } else if (field === 'repeatNewPassword') {
-      if (fieldValue.newPassword !== value) {
-        setFieldError(prev => ({
-          ...prev,
-          [field]:
-            "*The new passwords don't match. Make sure both fields are identical.",
-        }));
-      }
-    }
-  };
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const validateField = (value: string, field: FieldKey) => {
-    setFieldValue(prev => ({ ...prev, [field]: value }));
-
-    if (field === 'password' || field === 'newPassword') {
-      if (fieldError[field] !== '') {
-        if (regularExp.password.test(value)) {
-          setFieldError(prev => ({ ...prev, [field]: '' }));
-        }
-      }
-    } else if (field === 'repeatNewPassword') {
-      if (fieldValue.newPassword === value) {
-        setFieldError(prev => ({ ...prev, [field]: '' }));
-      }
-    }
+    setFieldValue(previous => ({ ...previous, [field]: value }));
+    setFieldError(previous => ({ ...previous, [field]: '' }));
   };
 
-  const saveChanges = async (): Promise<{
-    success: boolean;
-    message?: string;
-  }> => {
-    const response = await UserService.changeUserPassword(
-      user?.id as string,
-      fieldValue.password,
-      fieldValue.newPassword,
-      fieldValue.repeatNewPassword,
-    );
+  const verifiedFormatPassword = (value: string, field: FieldKey) => {
+    const errors = getErrors({ ...fieldValue, [field]: value });
+    setFieldError(previous => ({ ...previous, [field]: errors[field] }));
+  };
 
-    if (response.success) {
+  const saveChanges = async (): Promise<
+    ServiceResponse<PasswordChanged> | undefined
+  > => {
+    if (savingRef.current || !mountedRef.current) return;
+    const sessionVersion = AuthSessionService.getVersion();
+    if (!AuthSessionService.isCurrent(sessionVersion)) return;
+    const errors = getErrors(fieldValue);
+    setFieldError(errors);
+    if (Object.values(errors).some(Boolean)) {
       return {
-        success: true,
+        success: false,
+        message: 'Please review the highlighted fields.',
       };
     }
-    const messageError = getErrorUtil(response.error as ServerErrorCode);
-    return { success: false, message: messageError };
+    savingRef.current = true;
+    setIsSaving(true);
+    try {
+      const result = await changePassword(
+        fieldValue.password,
+        fieldValue.newPassword,
+        fieldValue.repeatNewPassword,
+        sessionVersion,
+      );
+      if (!mountedRef.current || !AuthSessionService.isCurrent(sessionVersion))
+        return;
+      return result;
+    } catch {
+      if (mountedRef.current && AuthSessionService.isCurrent(sessionVersion)) {
+        return {
+          success: false,
+          message: 'Unable to change your password. Please try again.',
+        };
+      }
+    } finally {
+      savingRef.current = false;
+      if (mountedRef.current) setIsSaving(false);
+    }
   };
 
   return {
     fieldValue,
-    setFieldValue,
-    validateField,
     fieldError,
+    validateField,
     verifiedFormatPassword,
     changes,
+    isSaving,
     saveChanges,
-    setChanges,
   };
 };
 

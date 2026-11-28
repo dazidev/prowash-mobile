@@ -1,60 +1,57 @@
-import axios from 'axios';
 import { api } from '../config/axios.config';
-import { Asset } from 'react-native-image-picker';
+import type { Asset } from 'react-native-image-picker';
 
 //* tipiado.
-import type { ServiceResponse, UserHouse } from '../../domain';
+import type {
+  PasswordChanged,
+  ServiceResponse,
+  UpdatedProfile,
+  UserHouse,
+} from '../../domain';
 import { handleApiError } from '../../shared';
 
 export class UserService {
-  static async editPersonalInfo(id: string, name: string, lastname: string) {
+  static async editPersonalInfo(
+    name: string,
+    lastname: string,
+    sessionVersion: number,
+  ): Promise<ServiceResponse<UpdatedProfile>> {
     try {
-      const jsonInfo = {
-        name: name,
-        lastname: lastname,
-      };
-      const response = await api.post(
-        `/api/user/edit/personal-info/${id}`,
-        jsonInfo,
+      const { data } = await api.patch<UpdatedProfile>(
+        '/api/user/profile',
+        { name, lastname },
+        { authSessionVersion: sessionVersion },
       );
-      return response.data;
-    } catch (error: any) {
-      if (axios.isAxiosError(error) && error.response) {
-        return error.response.data;
-      }
-      return {
-        success: false,
-        error: 'NETWORK_ERROR',
-        message: 'Unable to connect. Please try again later.',
-      };
+
+      return { success: true, data };
+    } catch (error: unknown) {
+      return handleApiError(error);
     }
   }
 
   static async changeUserPassword(
-    id: string,
     currentPassword: string,
     newPassword: string,
     repeatNewPassword: string,
-  ): Promise<any> {
+    sessionVersion: number,
+  ): Promise<ServiceResponse<PasswordChanged>> {
     try {
-      const jsonInfo = {
-        currentPassword: currentPassword,
-        newPassword: newPassword,
-        repeatNewPassword: repeatNewPassword,
-      };
-      const response = await api.post(
-        `/api/user/change/password/${id}`,
-        jsonInfo,
+      const { data } = await api.patch<PasswordChanged>(
+        '/api/user/password',
+        { currentPassword, newPassword, repeatNewPassword },
+        { authSessionVersion: sessionVersion },
       );
-      return response.data;
-    } catch (error: any) {
-      if (axios.isAxiosError(error) && error.response) {
-        return error.response.data;
+
+      if (data?.passwordChanged !== true) {
+        return {
+          success: false,
+          message: 'Unable to confirm the password change.',
+        };
       }
-      return {
-        success: false,
-        error: 'NETWORK_ERROR',
-      };
+
+      return { success: true, data };
+    } catch (error: unknown) {
+      return handleApiError(error);
     }
   }
 
