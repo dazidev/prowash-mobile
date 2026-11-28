@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { colors } from '../../../theme/colors';
-import { PackageInfo, PackageResponse } from '../../../../domain';
+import type { PackageInfo, PackageResponse } from '../../../../domain';
 
 interface Props {
   packageInfo: PackageResponse;
@@ -17,29 +17,29 @@ interface Props {
 
 export const ServiceCard = ({ packageInfo, onSelectPackage }: Props) => {
   const [priceSelected, setPriceSelected] = useState<string>('');
+  const lowestPrice = packageInfo.prices.reduce<
+    PackageResponse['prices'][number] | undefined
+  >((min, current) => {
+    return !min || current.price < min.price ? current : min;
+  }, undefined);
+  const selectedPrice =
+    packageInfo.prices.find(price => price.id === priceSelected) ?? lowestPrice;
+  const selectedPriceId = selectedPrice?.id ?? '';
 
   useEffect(() => {
-    const idLowestPrice = packageInfo.prices.reduce((min, current) => {
-      return current.price < min.price ? current : min;
-    }).id;
-
-    setPriceSelected(idLowestPrice);
-  }, []);
+    setPriceSelected(selectedPriceId);
+  }, [selectedPriceId]);
 
   const setPrice = (id: string) => {
-    setPriceSelected(id);
+    if (packageInfo.prices.some(price => price.id === id)) setPriceSelected(id);
   };
 
-  const handleSelectPackage = (packageInfo: PackageResponse) => {
-    const itemSelected = packageInfo.prices.find(
-      price => price.id === priceSelected,
-    );
-
-    if (itemSelected) {
+  const handleSelectPackage = () => {
+    if (selectedPrice) {
       const packageSelected = {
         packageId: packageInfo.id,
-        initialPrice: +itemSelected.price,
-        range: +itemSelected.name,
+        initialPrice: +selectedPrice.price,
+        range: +selectedPrice.name,
       };
 
       onSelectPackage(packageSelected);
@@ -47,62 +47,46 @@ export const ServiceCard = ({ packageInfo, onSelectPackage }: Props) => {
   };
 
   return (
-    <View style={{ marginBottom: 20 }}>
+    <View style={styles.cardWrapper}>
       <View style={styles.titleContainer}>
         <Text style={styles.cardTitle}>{packageInfo.name}</Text>
       </View>
       <View style={styles.cardContainer}>
         <View style={styles.rangesContainers}>
-          {packageInfo.prices &&
-            packageInfo.prices.map(price => (
-              <Pressable
-                key={price.id}
-                style={styles.buttonRange}
-                onPress={() => setPrice(price.id)}
+          {packageInfo.prices.map(price => (
+            <Pressable
+              key={price.id}
+              style={styles.buttonRange}
+              onPress={() => setPrice(price.id)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: selectedPriceId === price.id }}
+            >
+              <Text
+                style={[
+                  styles.rangeText,
+                  selectedPriceId === price.id && styles.selectedRangeText,
+                ]}
               >
-                <Text
-                  style={[
-                    { textAlign: 'center' },
-                    priceSelected === price.id ? { fontWeight: 'bold' } : {},
-                  ]}
-                >
-                  Up to {price.name} <Text>ft²</Text>
-                </Text>
-              </Pressable>
-            ))}
+                Up to {price.name} <Text>ft²</Text>
+              </Text>
+            </Pressable>
+          ))}
         </View>
-        <View style={{ marginVertical: 20, justifyContent: 'center' }}>
-          <Text style={styles.serviceSubtitle}>
-            USD{' '}
-            {packageInfo.prices
-              .filter(price => price.id === priceSelected)
-              .map(price => (
-                <Text
-                  key={price.id}
-                  style={{
-                    fontSize: 60,
-                    fontWeight: 'bold',
-                    color: 'black',
-                  }}
-                >
-                  {' '}
-                  {price.price}{' '}
-                </Text>
-              ))}
-            / year
-          </Text>
+        <View style={styles.priceContainer}>
+          {selectedPrice ? (
+            <Text style={styles.serviceSubtitle}>
+              USD <Text style={styles.priceText}>{selectedPrice.price}</Text> /
+              year
+            </Text>
+          ) : (
+            <Text style={styles.serviceSubtitle}>Pricing unavailable</Text>
+          )}
         </View>
         <View>
           <Text style={styles.serviceSubtitle}>SERVICES INCLUDED</Text>
           {packageInfo.services.map(services => (
             <View key={services.id} style={styles.serviceContainer}>
-              <View
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 10,
-                }}
-              >
+              <View style={styles.serviceNameContainer}>
                 <Ionicons
                   name={'checkmark-circle-outline'}
                   size={32}
@@ -116,20 +100,25 @@ export const ServiceCard = ({ packageInfo, onSelectPackage }: Props) => {
             </View>
           ))}
         </View>
-        <Text style={{ textAlign: 'center', color: 'gray' }}>
+        <Text style={styles.priceDisclaimer}>
           * All prices shown are subject to change based on the final quote.
         </Text>
         <View>
           <TouchableOpacity
-            style={styles.quoteButton}
-            onPress={() => handleSelectPackage(packageInfo)}
+            style={[
+              styles.quoteButton,
+              !selectedPrice && styles.quoteButtonDisabled,
+            ]}
+            disabled={!selectedPrice}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !selectedPrice }}
+            onPress={handleSelectPackage}
           >
             <Text
-              style={{
-                textAlign: 'center',
-                fontSize: 20,
-                fontWeight: 'bold',
-              }}
+              style={[
+                styles.quoteButtonText,
+                !selectedPrice && styles.quoteButtonTextDisabled,
+              ]}
             >
               Get a quote
             </Text>
@@ -141,6 +130,16 @@ export const ServiceCard = ({ packageInfo, onSelectPackage }: Props) => {
 };
 
 const styles = StyleSheet.create({
+  cardWrapper: { marginBottom: 20 },
+  rangeText: { textAlign: 'center' },
+  selectedRangeText: { fontWeight: 'bold' },
+  priceContainer: { marginVertical: 20, justifyContent: 'center' },
+  priceText: { fontSize: 60, fontWeight: 'bold', color: 'black' },
+  serviceNameContainer: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  priceDisclaimer: { textAlign: 'center', color: 'gray' },
+  quoteButtonDisabled: { backgroundColor: colors.bgInactive },
+  quoteButtonText: { textAlign: 'center', fontSize: 20, fontWeight: 'bold' },
+  quoteButtonTextDisabled: { color: colors.itemInactive },
   container: {
     flex: 1,
     flexDirection: 'column',
