@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   FlatList,
   ScrollView,
   StyleSheet,
@@ -7,61 +8,155 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { ServicesStackParamList, UserHouse } from '../../../../../domain';
+import type { ServicesStackParamList, UserHouse } from '../../../../../domain';
 import SelectHomeViewModel from '../../../../viewmodels/order/SelectHomeViewModel';
 import HouseCard from '../../../components/HouseCard';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useFocusEffect } from '@react-navigation/native';
 import CleaningBackground from '../../../components/CleaningBackground';
 import { colors } from '../../../../theme/colors';
-import { QuoteService } from '../../../../../infrastructure';
+import { QuoteService } from '../../../../../infrastructure/services/quote/quote.service';
+import { AuthSessionService } from '../../../../../infrastructure/services/auth/auth-session.service';
 import TopNotification, {
   TopNotificationHandle,
 } from '../../../components/overlays/TopNotification';
 
 type Props = NativeStackScreenProps<ServicesStackParamList, 'SelectHouse'>;
 
+type RequestScope = { active: boolean; sessionVersion: number; intent: string };
+
 export const SelectHomeScreen = ({ route, navigation }: Props) => {
   const { packageInfo } = route.params;
   const { houses, getHouses } = SelectHomeViewModel();
   const [houseSelected, setHouseSelected] = useState<string>('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const selectedHouseRef = useRef('');
+  const submittingRef = useRef(false);
+  const completedRef = useRef(false);
+  const mountedRef = useRef(true);
+  const scopeRef = useRef<RequestScope | null>(null);
   const notifRef = useRef<TopNotificationHandle>(null);
+  const intent = `${route.key}:${packageInfo.packageId}:${packageInfo.initialPrice}:${packageInfo.range}`;
 
   useEffect(() => {
-    const unsub = navigation.addListener('focus', () => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      const scope = {
+        active: true,
+        sessionVersion: AuthSessionService.getVersion(),
+        intent,
+      };
+      scopeRef.current = scope;
+      if (!submittingRef.current) {
+        completedRef.current = false;
+        setIsSubmitting(false);
+      }
       getHouses();
-    });
-    return unsub;
-  }, [navigation]);
+      return () => {
+        scope.active = false;
+      };
+    }, [getHouses, intent]),
+  );
 
   const handleSelectHouse = (houseId: string) => {
+    if (
+      submittingRef.current ||
+      completedRef.current ||
+      !scopeRef.current?.active ||
+      !navigation.isFocused()
+    )
+      return;
+    if (!houses?.some(house => house.id === houseId)) return;
+    selectedHouseRef.current = houseId;
     setHouseSelected(houseId);
   };
 
   const handleRequestQuote = async () => {
-    if (!packageInfo) return;
-    if (!houseSelected) return;
-
-    const response = await QuoteService.createPackageOrder(
-      houseSelected,
-      packageInfo,
-    );
-
-    if (!response.success) {
-      notifRef.current?.show(`${response.message}`, 'error');
+    const scope = scopeRef.current;
+    const houseId = selectedHouseRef.current;
+    if (
+      submittingRef.current ||
+      completedRef.current ||
+      !scope?.active ||
+      scope.intent !== intent ||
+      !navigation.isFocused()
+    )
       return;
-    }
+    if (
+      !AuthSessionService.isCurrent(scope.sessionVersion) ||
+      !houses?.some(house => house.id === houseId)
+    )
+      return;
 
-    notifRef.current?.show(`${response.message}`, 'success');
-    navigation.goBack();
-    return;
+    submittingRef.current = true;
+    setIsSubmitting(true);
+
+    const canUseResponse = () =>
+      mountedRef.current &&
+      scope.active &&
+      scopeRef.current === scope &&
+      navigation.isFocused() &&
+      AuthSessionService.isCurrent(scope.sessionVersion);
+
+    try {
+      const response = await QuoteService.createPackageOrder(
+        houseId,
+        packageInfo,
+        scope.sessionVersion,
+      );
+      if (!canUseResponse()) return;
+      if (!response.success) {
+        notifRef.current?.show(
+          response.message || 'Unable to request a quote. Please try again.',
+          'error',
+        );
+        return;
+      }
+      completedRef.current = true;
+      scope.active = false;
+      Alert.alert(
+        'Quote requested',
+        response.message || 'Your quote request has been sent.',
+      );
+      navigation.goBack();
+    } catch {
+      if (canUseResponse())
+        notifRef.current?.show(
+          'Unable to request a quote. Please try again.',
+          'error',
+        );
+    } finally {
+      submittingRef.current = false;
+      if (mountedRef.current) setIsSubmitting(false);
+    }
   };
+
+  const handleGoBack = () => {
+    if (!scopeRef.current?.active || !navigation.isFocused()) return;
+    scopeRef.current.active = false;
+    navigation.goBack();
+  };
+
+  const submissionDisabled =
+    !houseSelected ||
+    isSubmitting ||
+    completedRef.current ||
+    !houses?.some(house => house.id === houseSelected);
 
   return (
     <>
       <CleaningBackground />
       <View style={styles.container}>
         <TouchableOpacity
-          onPress={() => navigation.goBack()}
+          onPress={handleGoBack}
+          accessibilityLabel="Go back"
+          testID="quote-back"
           style={styles.backButton}
         >
           <Text style={styles.backText}>‹</Text>
@@ -69,33 +164,29 @@ export const SelectHomeScreen = ({ route, navigation }: Props) => {
         <TopNotification ref={notifRef} />
         <ScrollView showsVerticalScrollIndicator={false}>
           <View style={styles.optionsContainer}>
-            <Text
-              style={{ fontSize: 20, paddingHorizontal: 20, paddingBottom: 20 }}
-            >
+            <Text style={styles.instructions}>
               Select a house for your service package quote:
             </Text>
             {houses && (
               <FlatList<UserHouse>
-                style={{ width: '100%' }}
-                contentContainerStyle={{
-                  width: '100%',
-                  paddingHorizontal: '5%',
-                }}
+                style={styles.houseList}
+                contentContainerStyle={styles.houseListContent}
                 data={houses ?? []}
                 keyExtractor={item => item.id}
                 renderItem={({ item }) => (
                   <HouseCard
                     name={item.name}
                     street={item.street}
-                    complementStreet={item.complementStreet!}
+                    complementStreet={item.complementStreet ?? ''}
                     city={item.city}
                     state={item.state}
                     zipcode={item.zipcode}
                     houseId={item.id}
-                    imageUrl={item.imageUrl!}
+                    imageUrl={item.imageUrl ?? undefined}
                     option="select"
                     handleSelectHouse={handleSelectHouse}
                     houseSelected={houseSelected}
+                    disabled={isSubmitting || completedRef.current}
                   />
                 )}
                 scrollEnabled={false}
@@ -104,18 +195,24 @@ export const SelectHomeScreen = ({ route, navigation }: Props) => {
             <TouchableOpacity
               style={[
                 styles.saveButton,
-                { backgroundColor: houseSelected ? '#c8ff01' : '#efefef' },
+                submissionDisabled && styles.saveButtonDisabled,
               ]}
-              disabled={!houseSelected}
+              disabled={submissionDisabled}
+              accessibilityRole="button"
+              accessibilityState={{
+                disabled: submissionDisabled,
+                busy: isSubmitting,
+              }}
+              testID="request-quote"
               onPress={handleRequestQuote}
             >
               <Text
                 style={[
                   styles.saveText,
-                  { color: houseSelected ? 'black' : '#a8a6a6' },
+                  submissionDisabled && styles.saveTextDisabled,
                 ]}
               >
-                Request Quote
+                {isSubmitting ? 'Submitting...' : 'Request Quote'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -126,6 +223,11 @@ export const SelectHomeScreen = ({ route, navigation }: Props) => {
 };
 
 const styles = StyleSheet.create({
+  instructions: { fontSize: 20, paddingHorizontal: 20, paddingBottom: 20 },
+  houseList: { width: '100%' },
+  houseListContent: { width: '100%', paddingHorizontal: '5%' },
+  saveButtonDisabled: { backgroundColor: colors.bgInactive },
+  saveTextDisabled: { color: colors.itemInactive },
   container: {
     display: 'flex',
     flex: 1,

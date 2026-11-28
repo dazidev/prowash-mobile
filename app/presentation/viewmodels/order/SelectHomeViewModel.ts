@@ -1,22 +1,19 @@
-import { useContext, useState } from 'react';
-import { AuthContext } from '../../context/AuthContext';
-import { UserHouse } from '../../../domain';
-import { UserService } from '../../../infrastructure';
+import { useCallback, useState } from 'react';
+import type { UserHouse } from '../../../domain';
+import { UserService } from '../../../infrastructure/services/user.service';
 
 const SelectHomeViewModel = () => {
-  const { user } = useContext(AuthContext);
   const [houses, setHouses] = useState<UserHouse[]>();
 
-  const getHouses = async () => {
-    const houses = await UserService.getUserHouses();
-    if (houses.data) {
-      setHouses(houses.data);
+  const getHouses = useCallback(async () => {
+    const response = await UserService.getUserHouses();
+    if (response.data) {
+      setHouses(response.data);
     }
-  };
+  }, []);
   return {
     getHouses,
     houses,
-    user,
   };
 };
 

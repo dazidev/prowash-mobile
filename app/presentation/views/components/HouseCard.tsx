@@ -25,6 +25,7 @@ type Props = {
   onDeleteHouse?: () => Promise<void>;
   handleSelectHouse?: (houseId: string) => void;
   houseSelected?: string;
+  disabled?: boolean;
 };
 
 const HouseCard = ({
@@ -40,6 +41,7 @@ const HouseCard = ({
   onDeleteHouse,
   handleSelectHouse,
   houseSelected,
+  disabled = false,
 }: Props) => {
   const [useFallback, setUseFallback] = useState(false);
 
@@ -83,7 +85,7 @@ const HouseCard = ({
         </View>
       )}
       <Pressable
-        disabled={option === 'manage' ? true : false}
+        disabled={option === 'manage' || disabled}
         onPress={() => handleSelectHouse!(houseId)}
         style={
           houseSelected === houseId

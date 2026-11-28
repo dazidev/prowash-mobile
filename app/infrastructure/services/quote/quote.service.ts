@@ -12,16 +12,16 @@ export class QuoteService {
   static async createPackageOrder(
     houseId: string,
     packageInfo: PackageInfo,
+    sessionVersion: number,
   ): Promise<ServiceResponse<undefined>> {
     try {
-      const quote = await api.post(
-        `/api/user/order-package/${houseId}`,
-        packageInfo,
-      );
+      await api.post<void>(`/api/user/order-package/${houseId}`, packageInfo, {
+        authSessionVersion: sessionVersion,
+      });
 
       return {
         success: true,
-        data: quote.data,
+        message: 'Your quote request has been sent.',
       };
     } catch (error: unknown) {
       return handleApiError(error);
