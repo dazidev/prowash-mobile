@@ -125,6 +125,19 @@ function failure(config: InternalAxiosRequestConfig, message: string) {
     },
   );
 }
+
+function expiredSession(config: InternalAxiosRequestConfig) {
+  return new AxiosError(
+    'Session rejected',
+    'ERR_BAD_REQUEST',
+    config,
+    {},
+    {
+      ...response(config, {}),
+      status: 401,
+    },
+  );
+}
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>(complete => {
@@ -333,7 +346,8 @@ test('an incorrect current password displays its error and leaves the session ac
   expect(await TokenService.getRefreshToken()).toBe('refresh-a');
 });
 
-test('a concurrent refresh failure cannot discard a confirmed password change', async () => {
+test('a concurrent session rejection cannot discard a confirmed password change', async () => {
+  axios.defaults.adapter = config => Promise.reject(expiredSession(config));
   const pending = deferred<AxiosResponse>();
   mutation.mockReturnValue(pending.promise);
   await renderScreen('password');
@@ -360,6 +374,7 @@ test('a concurrent refresh failure cannot discard a confirmed password change', 
 });
 
 test('a deferred expiration still signs out the user when the password change fails', async () => {
+  axios.defaults.adapter = config => Promise.reject(expiredSession(config));
   const pending = deferred<AxiosResponse>();
   mutation.mockReturnValue(pending.promise);
   await renderScreen('password');

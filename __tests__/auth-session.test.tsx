@@ -241,7 +241,9 @@ test('token deletion runs after an already pending Keychain write', async () => 
 test('an old refresh failure cannot clear a newer account session', async () => {
   const entered = deferred<void>();
   const pending = deferred<ReturnType<typeof response>>();
-  axios.defaults.adapter = () => {
+  let refreshConfig!: InternalAxiosRequestConfig;
+  axios.defaults.adapter = config => {
+    refreshConfig = config;
     entered.resolve();
     return pending.promise;
   };
@@ -253,7 +255,7 @@ test('an old refresh failure cannot clear a newer account session', async () => 
     'account-b-refresh',
     version,
   );
-  pending.reject(new Error('Old refresh failed'));
+  pending.reject(unauthorized(refreshConfig));
   await refreshing;
   expect(await TokenService.getAccessToken()).toBe('account-b-access');
   expect(await TokenService.getRefreshToken()).toBe('account-b-refresh');

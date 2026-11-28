@@ -9,6 +9,7 @@ import { AuthContext } from '../context/AuthContext';
 //* tipiados.
 import type { AuthStackParamList, RootStackParamList } from '../../domain';
 import { LoadingScreen } from '../views/screens/auth/LoadingScreen';
+import { SessionUnavailableScreen } from '../views/screens/auth/SessionUnavailableScreen';
 
 const Root = createNativeStackNavigator<RootStackParamList>();
 const Auth = createNativeStackNavigator<AuthStackParamList>();
@@ -24,10 +25,16 @@ const AuthNavigator = () => {
 };
 
 const RootNavigator = () => {
-  const { status } = useContext(AuthContext);
+  const { status, sessionError, retrySession } = useContext(AuthContext);
 
   if (status === 'checking') {
     return <LoadingScreen />;
+  }
+
+  if (status === 'unavailable') {
+    return (
+      <SessionUnavailableScreen message={sessionError} onRetry={retrySession} />
+    );
   }
 
   return (

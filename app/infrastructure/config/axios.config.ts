@@ -7,6 +7,7 @@ import { AuthEventService } from '../services/auth/auth-event.service';
 import {
   AuthSessionService,
   SessionChangedError,
+  SessionExpiredError,
 } from '../services/auth/auth-session.service';
 
 declare module 'axios' {
@@ -73,6 +74,20 @@ type RefreshTask = {
 
 let refreshTask: RefreshTask | null = null;
 
+async function expireSession(sessionVersion: number): Promise<void> {
+  if (!AuthSessionService.isCurrent(sessionVersion)) return;
+
+  try {
+    await TokenService.clearTokens(sessionVersion);
+  } catch {
+    console.warn('Unable to clear stored authentication tokens.');
+  }
+
+  if (AuthSessionService.isCurrent(sessionVersion)) {
+    AuthEventService.emit('session-expired');
+  }
+}
+
 export function getPendingRefreshToken(
   sessionVersion: number,
 ): Promise<string | undefined> {
@@ -101,7 +116,7 @@ export function refreshMobileSession(
     AuthSessionService.assertCurrent(sessionVersion);
 
     if (!refreshToken) {
-      throw new Error('No refresh token found');
+      throw new SessionExpiredError();
     }
 
     const { data } = await axios.post<RefreshMobileResponse>(
@@ -148,14 +163,11 @@ export function refreshMobileSession(
       .catch(async (error: unknown) => {
         if (!AuthSessionService.isCurrent(sessionVersion)) throw error;
 
-        try {
-          await TokenService.clearTokens(sessionVersion);
-        } catch {
-          console.warn('Unable to clear stored authentication tokens.');
-        }
-
-        if (AuthSessionService.isCurrent(sessionVersion)) {
-          AuthEventService.emit('session-expired');
+        if (
+          error instanceof SessionExpiredError ||
+          (axios.isAxiosError(error) && error.response?.status === 401)
+        ) {
+          await expireSession(sessionVersion);
         }
 
         throw error;
@@ -192,9 +204,13 @@ api.interceptors.response.use(
     if (
       !originalRequest ||
       error.response?.status !== 401 ||
-      originalRequest._retry ||
       isSessionEndpoint(originalRequest.url)
     ) {
+      return Promise.reject(error);
+    }
+
+    if (originalRequest._retry) {
+      await expireSession(originalRequest.authSessionVersion!);
       return Promise.reject(error);
     }
 

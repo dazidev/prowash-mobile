@@ -5,6 +5,13 @@ export class SessionChangedError extends Error {
   }
 }
 
+export class SessionExpiredError extends Error {
+  constructor() {
+    super('Your session has expired. Please sign in again.');
+    this.name = 'SessionExpiredError';
+  }
+}
+
 export class AuthSessionService {
   private static version = 0;
   private static closing = false;

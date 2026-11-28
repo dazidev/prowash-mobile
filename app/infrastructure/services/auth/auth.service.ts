@@ -12,6 +12,22 @@ import { DeviceService } from './device.service';
 import type { User } from '../../../domain/interfaces/auth/auth.interface';
 import { handleApiError } from '../../../shared';
 
+function isSessionUser(value: unknown): value is User {
+  if (!value || typeof value !== 'object') return false;
+  const user = value as Record<string, unknown>;
+
+  return (
+    typeof user.id === 'string' &&
+    !!user.id &&
+    typeof user.name === 'string' &&
+    typeof user.lastname === 'string' &&
+    typeof user.email === 'string' &&
+    typeof user.isEmailVerified === 'boolean' &&
+    typeof user.status === 'string' &&
+    Array.isArray(user.roles)
+  );
+}
+
 export class AuthService {
   static async registerUser(
     user: UserRegisterInterface,
@@ -130,19 +146,23 @@ export class AuthService {
     sessionVersion: number,
   ): Promise<ServiceResponse<User>> {
     try {
-      const response = await api.get<User>('/api/auth/check-status', {
+      const response = await api.get<unknown>('/api/auth/check-status', {
         authSessionVersion: sessionVersion,
       });
+
+      if (!isSessionUser(response.data)) {
+        return {
+          success: false,
+          message: 'Unable to verify your session. Please try again.',
+        };
+      }
 
       return {
         success: true,
         data: response.data,
       };
-    } catch (error) {
-      return {
-        success: false,
-        message: 'Invalid session',
-      };
+    } catch (error: unknown) {
+      return handleApiError(error);
     }
   }
 }

@@ -11,6 +11,8 @@ import type {
 
 export interface AuthState {
   status: AuthStatus;
+  sessionError?: string;
+  retrySession: () => Promise<void>;
   tokens?: AuthTokens | undefined;
   user?: User | undefined;
   setUser: (user: User | undefined) => void;
@@ -34,6 +36,7 @@ export interface AuthState {
 
 export const AuthContext = createContext<AuthState>({
   status: 'checking',
+  retrySession: async () => {},
   tokens: undefined,
   user: undefined,
   setUser: () => {},

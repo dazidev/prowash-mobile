@@ -31,9 +31,15 @@ export const handleApiError = (
       return {
         success: false,
         message: getNestErrorMessage(data.message),
-        statusCode: data.statusCode,
+        statusCode: error.response.status,
       };
     }
+
+    return {
+      success: false,
+      message: defaultMessage,
+      statusCode: error.response.status,
+    };
   }
 
   return {

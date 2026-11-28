@@ -2,6 +2,7 @@ export type AuthStatus =
   | 'authenticated'
   | 'unauthenticated'
   | 'checking'
+  | 'unavailable'
   | 'needs-email-verification';
 
 export interface NestErrorResponse {

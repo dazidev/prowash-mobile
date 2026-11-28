@@ -22,6 +22,7 @@ import { usePushRegistration } from '../hooks/push/usePushRegistration';
 
 const AuthProvider = ({ children }: PropsWithChildren) => {
   const [status, setStatus] = useState<AuthStatus>('checking');
+  const [sessionError, setSessionError] = useState<string>();
   const [tokens, setTokens] = useState<AuthTokens | undefined>(undefined);
   const [user, setUser] = useState<User | undefined>(undefined);
   const authStateRef = useRef<{ status: AuthStatus; user?: User }>({
@@ -32,6 +33,7 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
   const logoutTaskRef = useRef<Promise<void> | null>(null);
   const passwordUpdateRef = useRef<number | null>(null);
   const pendingExpirationRef = useRef(false);
+  const sessionCheckRef = useRef<{ version: number } | null>(null);
 
   const endSession = useCallback(
     (revokeSession: boolean): Promise<void> => {
@@ -52,6 +54,7 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
       setUser(undefined);
       setTokens(undefined);
       setStatus('unauthenticated');
+      setSessionError(undefined);
 
       const task = (async () => {
         try {
@@ -177,6 +180,7 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
       setTokens(nextTokens);
       setUser(nextUser);
       setStatus(nextStatus);
+      setSessionError(undefined);
 
       return true;
     },
@@ -208,6 +212,29 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
 
   const checkAuthStatus = useCallback(async () => {
     const sessionVersion = AuthSessionService.getVersion();
+    if (
+      !AuthSessionService.isCurrent(sessionVersion) ||
+      sessionCheckRef.current?.version === sessionVersion ||
+      (authStateRef.current.status !== 'checking' &&
+        authStateRef.current.status !== 'unavailable')
+    )
+      return;
+
+    const check = { version: sessionVersion };
+    sessionCheckRef.current = check;
+    authStateRef.current = { status: 'checking' };
+    setStatus('checking');
+    setSessionError(undefined);
+
+    const showUnavailable = (statusCode?: number) => {
+      authStateRef.current = { status: 'unavailable' };
+      setStatus('unavailable');
+      setSessionError(
+        statusCode && statusCode >= 500
+          ? 'The service is temporarily unavailable. Please try again.'
+          : 'We could not verify your session. Check your connection and try again.',
+      );
+    };
 
     try {
       const accessToken = await TokenService.getAccessToken();
@@ -225,7 +252,8 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
       if (!AuthSessionService.isCurrent(sessionVersion)) return;
 
       if (!response.success || !response.data) {
-        await logoutLocal();
+        if (response.statusCode === 401) await logoutLocal();
+        else showUnavailable(response.statusCode);
         return;
       }
 
@@ -255,8 +283,10 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
       setStatus(nextStatus);
     } catch (error) {
       if (AuthSessionService.isCurrent(sessionVersion)) {
-        await logoutLocal();
+        showUnavailable();
       }
+    } finally {
+      if (sessionCheckRef.current === check) sessionCheckRef.current = null;
     }
   }, [logoutLocal]);
 
@@ -280,6 +310,8 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
     <AuthContext.Provider
       value={{
         status,
+        sessionError,
+        retrySession: checkAuthStatus,
         tokens,
         user,
         setUser,
