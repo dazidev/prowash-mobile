@@ -9,6 +9,7 @@ export interface NestErrorResponse {
   message: string | string[];
   error: string;
   statusCode: number;
+  retryAfterSeconds?: number;
 }
 
 export interface AuthTokens {

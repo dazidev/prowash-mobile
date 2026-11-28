@@ -5,7 +5,6 @@ import {
   TouchableOpacity,
   Text,
   StyleSheet,
-  Dimensions,
 } from 'react-native';
 import BackgroundBubbles from '../../components/BackgroundBubbles';
 import { useEmailVerifyViewModel } from '../../../viewmodels/auth/EmailVerifyViewModel';
@@ -23,21 +22,16 @@ export const EmailVerifyScreen = () => {
     input2,
     input3,
     input4,
+    input5,
+    input6,
     resendCode,
     setTimecode,
     timecode,
     handleConfirm,
     error,
     isLoading,
-    setIsLoading,
+    isResending,
   } = useEmailVerifyViewModel();
-
-  const handleButtonConfirm = async () => {
-    if (!user?.id) return;
-    setIsLoading(true);
-    await handleConfirm();
-    setIsLoading(false);
-  };
 
   return (
     <>
@@ -51,9 +45,9 @@ export const EmailVerifyScreen = () => {
         </TouchableOpacity>
         <Text style={styles.title}>Enter verification code</Text>
         <Text style={styles.subtitle}>
-          We've sent a code to {user?.email.toLowerCase()}
+          We've sent a 6-digit code to {user?.email.toLowerCase()}
         </Text>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <View style={styles.codeRow}>
           <TextInput
             placeholder="-"
             value={code.param1}
@@ -87,20 +81,45 @@ export const EmailVerifyScreen = () => {
             ref={input4}
             placeholder="-"
             value={code.param4}
-            onChangeText={value => handleValidate('param4', value)}
+            onChangeText={value => handleValidate('param4', value, input5)}
+            keyboardType="number-pad"
+            maxLength={1}
+            style={styles.input}
+            placeholderTextColor="#999"
+          />
+          <TextInput
+            ref={input5}
+            placeholder="-"
+            value={code.param5}
+            onChangeText={value => handleValidate('param5', value, input6)}
+            keyboardType="number-pad"
+            maxLength={1}
+            style={styles.input}
+            placeholderTextColor="#999"
+          />
+          <TextInput
+            ref={input6}
+            placeholder="-"
+            value={code.param6}
+            onChangeText={value => handleValidate('param6', value)}
             keyboardType="number-pad"
             maxLength={1}
             style={styles.input}
             placeholderTextColor="#999"
           />
         </View>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
+        <View style={styles.resendRow}>
           <TouchableOpacity
-            disabled={timecode > 0}
+            disabled={timecode > 0 || isResending || isLoading}
             onPress={resendCode}
-            style={{ opacity: timecode > 0 ? 0.5 : 1 }}
+            style={
+              (timecode > 0 || isResending || isLoading) &&
+              styles.resendDisabled
+            }
           >
-            <Text style={styles.link}>RESEND CODE</Text>
+            <Text style={styles.link}>
+              {isResending ? 'SENDING...' : 'RESEND CODE'}
+            </Text>
           </TouchableOpacity>
           {timecode > 0 && (
             <CountdownTimer
@@ -113,8 +132,8 @@ export const EmailVerifyScreen = () => {
         <ButtonRegisterLogin
           title="Confirm"
           color="#c8ff01"
-          isLoading={isLoading}
-          onPress={handleButtonConfirm}
+          isLoading={isLoading || isResending}
+          onPress={handleConfirm}
         />
         {error && <Text style={styles.error}>{error}</Text>}
       </View>
@@ -124,9 +143,10 @@ export const EmailVerifyScreen = () => {
 
 export default EmailVerifyScreen;
 
-const { width } = Dimensions.get('window');
-
 const styles = StyleSheet.create({
+  codeRow: { flexDirection: 'row', gap: 8 },
+  resendRow: { flexDirection: 'row', gap: 8 },
+  resendDisabled: { opacity: 0.5 },
   container: {
     padding: 20,
     marginTop: 20,
@@ -147,12 +167,13 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   input: {
-    height: width / 5,
-    width: width / 5,
+    height: 56,
+    flex: 1,
+    minWidth: 0,
     backgroundColor: '#fff',
-    fontSize: 50,
+    fontSize: 28,
     textAlign: 'center',
-    borderRadius: 25,
+    borderRadius: 12,
     marginVertical: 20,
   },
   link: {

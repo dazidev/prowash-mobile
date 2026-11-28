@@ -32,6 +32,11 @@ export const handleApiError = (
         success: false,
         message: getNestErrorMessage(data.message),
         statusCode: error.response.status,
+        ...(typeof data.retryAfterSeconds === 'number' &&
+        Number.isFinite(data.retryAfterSeconds) &&
+        data.retryAfterSeconds > 0
+          ? { retryAfterSeconds: Math.ceil(data.retryAfterSeconds) }
+          : {}),
       };
     }
 

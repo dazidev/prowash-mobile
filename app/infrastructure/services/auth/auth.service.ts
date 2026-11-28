@@ -53,13 +53,18 @@ export class AuthService {
     sessionVersion = AuthSessionService.getVersion(),
   ): Promise<ServiceResponse<undefined>> {
     try {
-      await api.post('/api/auth/send-email-code', undefined, {
-        authSessionVersion: sessionVersion,
-      });
+      const response = await api.post<{ retryAfterSeconds: number }>(
+        '/api/auth/send-email-code',
+        undefined,
+        {
+          authSessionVersion: sessionVersion,
+        },
+      );
 
       return {
         success: true,
         message: 'Code sent',
+        retryAfterSeconds: response.data?.retryAfterSeconds,
       };
     } catch (error: unknown) {
       return handleApiError(error);

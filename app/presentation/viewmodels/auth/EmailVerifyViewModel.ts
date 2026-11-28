@@ -3,7 +3,6 @@ import { TextInput } from 'react-native';
 import { AuthService } from '../../../infrastructure/services/auth/auth.service';
 import { AuthSessionService } from '../../../infrastructure/services/auth/auth-session.service';
 
-//* tipiados.
 import type { TemplateCodeInterface } from '../../../domain';
 import { AuthContext } from '../../context/AuthContext';
 
@@ -20,21 +19,18 @@ export const useEmailVerifyViewModel = () => {
     param2: '',
     param3: '',
     param4: '',
+    param5: '',
+    param6: '',
   });
 
-  const [, setValidations] = useState({
-    param1: true,
-    param2: true,
-    param3: true,
-    param4: true,
-  });
-
-  //* loading
   const [isLoading, setIsLoading] = useState(false);
+  const [isResending, setIsResending] = useState(false);
 
   const input2 = useRef<TextInput | null>(null);
   const input3 = useRef<TextInput | null>(null);
   const input4 = useRef<TextInput | null>(null);
+  const input5 = useRef<TextInput | null>(null);
+  const input6 = useRef<TextInput | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -54,7 +50,6 @@ export const useEmailVerifyViewModel = () => {
     nextRef?: React.RefObject<TextInput | null>,
   ) => {
     const onlyOneDigit = verifyNumberCode(value);
-    setValidations(prev => ({ ...prev, [field]: onlyOneDigit }));
     if (onlyOneDigit === true) {
       setCode(prev => ({ ...prev, [field]: value }));
       if (value !== '' && nextRef?.current) {
@@ -64,9 +59,10 @@ export const useEmailVerifyViewModel = () => {
   };
 
   const resendCode = async () => {
-    if (resendingRef.current || timecode > 0) return;
+    if (resendingRef.current || confirmingRef.current || timecode > 0) return;
 
     resendingRef.current = true;
+    setIsResending(true);
     setError('');
     const sessionVersion = AuthSessionService.getVersion();
 
@@ -77,29 +73,40 @@ export const useEmailVerifyViewModel = () => {
         return;
 
       if (!response.success) {
+        if (response.retryAfterSeconds) setTimecode(response.retryAfterSeconds);
         setError(response.message ?? 'Unable to resend the verification code.');
         return;
       }
 
-      setTimecode(60);
+      setCode({
+        param1: '',
+        param2: '',
+        param3: '',
+        param4: '',
+        param5: '',
+        param6: '',
+      });
+      setTimecode(response.retryAfterSeconds ?? 60);
     } catch {
       if (mountedRef.current && AuthSessionService.isCurrent(sessionVersion)) {
         setError('Unable to resend the verification code. Please try again.');
       }
     } finally {
       resendingRef.current = false;
+      if (mountedRef.current) setIsResending(false);
     }
   };
 
   const handleConfirm = async () => {
-    if (confirmingRef.current || !user?.id) return;
+    if (confirmingRef.current || resendingRef.current || !user?.id) return;
 
     const sessionVersion = AuthSessionService.getVersion();
-    const stringCode = `${code.param1}${code.param2}${code.param3}${code.param4}`;
-    const numberCode = Number(stringCode);
+    const stringCode = `${code.param1}${code.param2}${code.param3}${code.param4}${code.param5}${code.param6}`;
 
-    if (stringCode.length === 4 && numberCode >= 1000 && numberCode <= 9999) {
+    if (/^\d{6}$/.test(stringCode)) {
       confirmingRef.current = true;
+      setIsLoading(true);
+      setError('');
 
       try {
         const response = await AuthService.confirmCode(
@@ -114,19 +121,31 @@ export const useEmailVerifyViewModel = () => {
           return;
 
         if (!response.success) {
-          setError(`${response.message}`);
+          if (response.retryAfterSeconds)
+            setTimecode(response.retryAfterSeconds);
+          setError(
+            response.message ?? 'Unable to verify the code. Please try again.',
+          );
           return;
         }
 
         setError('');
         completeEmailVerification(user.id, sessionVersion);
+      } catch {
+        if (
+          mountedRef.current &&
+          AuthSessionService.isCurrent(sessionVersion)
+        ) {
+          setError('Unable to verify the code. Please try again.');
+        }
       } finally {
         confirmingRef.current = false;
+        if (mountedRef.current) setIsLoading(false);
       }
       return;
     }
 
-    setError('Please enter the verification code to continue.');
+    setError('Please enter the 6-digit verification code to continue.');
     return;
   };
 
@@ -137,12 +156,14 @@ export const useEmailVerifyViewModel = () => {
     input2,
     input3,
     input4,
+    input5,
+    input6,
     resendCode,
     timecode,
     setTimecode,
     handleConfirm,
     error,
     isLoading,
-    setIsLoading,
+    isResending,
   };
 };

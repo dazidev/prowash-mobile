@@ -321,10 +321,13 @@ test('a pending email confirmation cannot authenticate after cancelling verifica
     );
   });
   await act(async () => {
-    for (let index = 1; index <= 4; index++)
+    for (let index = 1; index <= 6; index++)
       verification.handleValidate(`param${index}` as 'param1', String(index));
   });
-  const confirming = verification.handleConfirm();
+  let confirming!: Promise<void>;
+  await act(async () => {
+    confirming = verification.handleConfirm();
+  });
   await act(async () => auth.logoutUser());
   await act(async () => {
     pending.resolve({ success: true });
@@ -365,8 +368,10 @@ test('a current email confirmation completes through the API normally', async ()
   });
   api.defaults.adapter = async config => response(config, {});
   await act(async () => {
-    (['param1', 'param2', 'param3', 'param4'] as const).forEach(
-      (field, index) => verification.handleValidate(field, String(index + 1)),
+    (
+      ['param1', 'param2', 'param3', 'param4', 'param5', 'param6'] as const
+    ).forEach((field, index) =>
+      verification.handleValidate(field, String(index + 1)),
     );
   });
   await act(async () => verification.handleConfirm());

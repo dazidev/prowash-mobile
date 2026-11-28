@@ -3,12 +3,14 @@ export interface ServiceResponse<T> {
   data?: T;
   message?: string;
   statusCode?: number;
+  retryAfterSeconds?: number;
 }
 
 export type ApiErrorResult = {
   success: false;
   message: string;
   statusCode?: number;
+  retryAfterSeconds?: number;
 };
 
 export interface PackageResponse {
