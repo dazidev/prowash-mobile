@@ -14,6 +14,7 @@ export type HomeStackParamList = {
 export type ServicesStackParamList = {
   Services: undefined;
   SelectHouse: { packageInfo: PackageInfo };
+  AddQuoteHouse: undefined;
 };
 
 export type QuoteNavigationParams = {

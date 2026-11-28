@@ -30,6 +30,8 @@ const Home = createNativeStackNavigator<HomeStackParamList>();
 const Services = createNativeStackNavigator<ServicesStackParamList>();
 const Profile = createNativeStackNavigator<ProfileStackParamList>();
 
+const AddQuoteHouseScreen = () => <AddHouseScreen returnOnSave />;
+
 const HomeNavigator = () => {
   return (
     <Home.Navigator screenOptions={{ headerShown: false }}>
@@ -40,10 +42,13 @@ const HomeNavigator = () => {
 
 const ServicesNavigator = () => {
   return (
-    <Services.Navigator screenOptions={{ headerShown: false }}>
-      <Services.Screen name="Services" component={ServicesScreen} />
-      <Services.Screen name="SelectHouse" component={SelectHomeScreen} />
-    </Services.Navigator>
+    <ActionSheetProvider>
+      <Services.Navigator screenOptions={{ headerShown: false }}>
+        <Services.Screen name="Services" component={ServicesScreen} />
+        <Services.Screen name="SelectHouse" component={SelectHomeScreen} />
+        <Services.Screen name="AddQuoteHouse" component={AddQuoteHouseScreen} />
+      </Services.Navigator>
+    </ActionSheetProvider>
   );
 };
 
@@ -146,7 +151,16 @@ const AppTabNavigator = () => (
         };
       }}
     />
-    <Tab.Screen name="ServicesTab" component={ServicesNavigator} />
+    <Tab.Screen
+      name="ServicesTab"
+      component={ServicesNavigator}
+      options={({ route }) => ({
+        tabBarStyle:
+          getFocusedRouteNameFromRoute(route) === 'AddQuoteHouse'
+            ? { display: 'none' }
+            : styles.tabBar,
+      })}
+    />
   </Tab.Navigator>
 );
 

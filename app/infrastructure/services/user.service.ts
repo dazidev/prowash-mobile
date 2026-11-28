@@ -9,6 +9,7 @@ import type {
   UserHouse,
 } from '../../domain';
 import { handleApiError } from '../../shared';
+import { AuthSessionService } from './auth/auth-session.service';
 
 export class UserService {
   static async editPersonalInfo(
@@ -55,9 +56,13 @@ export class UserService {
     }
   }
 
-  static async getUserHouses(): Promise<ServiceResponse<UserHouse[]>> {
+  static async getUserHouses(
+    sessionVersion = AuthSessionService.getVersion(),
+  ): Promise<ServiceResponse<UserHouse[]>> {
     try {
-      const response = await api.get(`/api/user/houses`);
+      const response = await api.get('/api/user/houses', {
+        authSessionVersion: sessionVersion,
+      });
       return {
         success: true,
         data: response.data,
@@ -68,7 +73,11 @@ export class UserService {
   }
 
   static async addUserHouse(
-    house: UserHouse,
+    house: Pick<
+      UserHouse,
+      'name' | 'street' | 'complementStreet' | 'city' | 'state' | 'zipcode'
+    >,
+    sessionVersion = AuthSessionService.getVersion(),
   ): Promise<ServiceResponse<UserHouse>> {
     try {
       const { name, street, complementStreet, city, state, zipcode } = house;
@@ -80,7 +89,9 @@ export class UserService {
         state,
         zipcode,
       };
-      const response = await api.post(`/api/user/house`, jsonInfo);
+      const response = await api.post('/api/user/house', jsonInfo, {
+        authSessionVersion: sessionVersion,
+      });
       return {
         success: true,
         data: response.data,
@@ -106,10 +117,8 @@ export class UserService {
   static async uploadHousePhoto(
     image: Asset,
     houseId: string,
+    sessionVersion = AuthSessionService.getVersion(),
   ): Promise<ServiceResponse<unknown>> {
-    // tipiar la respuesta
-    // TODO: manejar las notificaciones de success o error a nivel global de la app
-
     if (!image.uri || !image.fileSize || !image.type) return { success: false };
 
     const ext = (image.fileName?.split('.').pop() ?? 'jpg').toLowerCase();
@@ -123,25 +132,33 @@ export class UserService {
     let signRes;
 
     try {
-      signRes = await api.post(`/api/user/uploads-sign`, jsonInfo);
+      signRes = await api.post('/api/user/uploads-sign', jsonInfo, {
+        authSessionVersion: sessionVersion,
+      });
     } catch (error: unknown) {
       return handleApiError(error);
     }
 
-    const { uploadUrl, key } = signRes.data;
-
-    const imageData = await fetch(image.uri).then(res => res.blob());
-
-    await fetch(uploadUrl, {
-      method: 'PUT',
-      headers: { 'Content-Type': image.type },
-      body: imageData,
-    });
-
     try {
-      const attach = await api.post(`/api/user/house/${houseId}/photo-attach`, {
-        key,
+      const { uploadUrl, key } = signRes.data;
+      AuthSessionService.assertCurrent(sessionVersion);
+      const imageData = await fetch(image.uri).then(res => res.blob());
+      AuthSessionService.assertCurrent(sessionVersion);
+      const uploaded = await fetch(uploadUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': image.type },
+        body: imageData,
       });
+      AuthSessionService.assertCurrent(sessionVersion);
+      if (!uploaded.ok)
+        return { success: false, message: 'Unable to upload the house photo.' };
+      const attach = await api.post(
+        `/api/user/house/${houseId}/photo-attach`,
+        {
+          key,
+        },
+        { authSessionVersion: sessionVersion },
+      );
       return {
         success: true,
         data: attach.data,

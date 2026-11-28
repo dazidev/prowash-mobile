@@ -1,11 +1,8 @@
-import { useContext, useEffect, useState } from 'react';
-import { AuthContext } from '../../context/AuthContext';
-import { Asset } from 'react-native-image-picker';
-import { UserService } from '../../../infrastructure';
-import { getErrorUtil, ServerErrorCode } from '../../../shared';
-import { UserHouse } from '../../../domain';
-
-//* tipiados.
+import { useState } from 'react';
+import type { Asset } from 'react-native-image-picker';
+import { UserService } from '../../../infrastructure/services/user.service';
+import { AuthSessionService } from '../../../infrastructure/services/auth/auth-session.service';
+import type { ServiceResponse, UserHouse } from '../../../domain';
 
 export const INITIAL_HOUSE_STATE = {
   houseName: '',
@@ -18,40 +15,31 @@ export const INITIAL_HOUSE_STATE = {
 
 const AddHouseViewModel = () => {
   const [fieldValue, setFieldValue] = useState(INITIAL_HOUSE_STATE);
-  const [changes, setChanges] = useState(false);
   const [photo, setPhoto] = useState<Asset>();
-  const { user } = useContext(AuthContext);
-
-  useEffect(() => {
-    if (
-      fieldValue.houseName === '' ||
-      fieldValue.street === '' ||
-      fieldValue.city === '' ||
-      fieldValue.state === '' ||
-      fieldValue.zipcode === ''
-    ) {
-      setChanges(false);
-    } else {
-      setChanges(true);
-    }
-  }, [
+  const changes = [
     fieldValue.houseName,
     fieldValue.street,
     fieldValue.city,
     fieldValue.state,
     fieldValue.zipcode,
-  ]);
+  ].every(value => value.trim().length > 0);
 
-  const handleChangeField = (value: string, option: string) => {
+  const handleChangeField = (
+    value: string,
+    option: keyof typeof INITIAL_HOUSE_STATE,
+  ) => {
     setFieldValue(prev => ({ ...prev, [option]: value }));
   };
 
-  const saveChanges = async (): Promise<{
-    success: boolean;
-    message?: string;
-  }> => {
-    const house: UserHouse = {
-      id: user?.id as string,
+  const saveChanges = async (
+    sessionVersion: number,
+  ): Promise<ServiceResponse<UserHouse> & { warning?: string }> => {
+    if (!changes)
+      return {
+        success: false,
+        message: 'Please complete the required house details.',
+      };
+    const house = {
       name: fieldValue.houseName,
       street: fieldValue.street,
       complementStreet: fieldValue.complementStreet,
@@ -60,26 +48,36 @@ const AddHouseViewModel = () => {
       zipcode: fieldValue.zipcode,
     };
 
-    const response = await UserService.addUserHouse(house);
+    const response = await UserService.addUserHouse(house, sessionVersion);
 
-    if (!response.success)
+    if (!response.success || !response.data?.id)
       return {
         success: false,
-        message: `${response.message}`,
+        message:
+          response.message || 'Unable to save your house. Please try again.',
       };
 
-    const { id } = response.data!;
+    if (!AuthSessionService.isCurrent(sessionVersion))
+      return { success: false };
+    const { id } = response.data;
 
     if (photo) {
-      const imageResponse = await UserService.uploadHousePhoto(photo, id);
-      if (!imageResponse.success)
-        return {
-          success: false,
-          message: `${imageResponse.message}`,
-        };
+      const warning =
+        'Your house was saved, but its photo could not be uploaded.';
+      try {
+        const imageResponse = await UserService.uploadHousePhoto(
+          photo,
+          id,
+          sessionVersion,
+        );
+        if (!imageResponse.success)
+          return { success: true, data: response.data, warning };
+      } catch {
+        return { success: true, data: response.data, warning };
+      }
     }
 
-    return { success: true };
+    return { success: true, data: response.data };
   };
 
   return {
@@ -87,7 +85,6 @@ const AddHouseViewModel = () => {
     setFieldValue,
     handleChangeField,
     changes,
-    setChanges,
     saveChanges,
     photo,
     setPhoto,

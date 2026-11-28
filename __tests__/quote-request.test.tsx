@@ -24,6 +24,7 @@ const mockListeners = {
 const mockNavigation = {
   isFocused: () => mockFocused,
   goBack: jest.fn(),
+  navigate: jest.fn(),
 };
 
 jest.mock('react-native', () => {
@@ -32,6 +33,7 @@ jest.mock('react-native', () => {
     Platform: { OS: 'ios' },
     StyleSheet: { create: (value: unknown) => value },
     Alert: { alert: jest.fn() },
+    ActivityIndicator: 'ActivityIndicator',
     Text: 'Text',
     View: 'View',
     ScrollView: 'ScrollView',
@@ -169,6 +171,11 @@ function button() {
 function cards() {
   return renderer!.root.findAllByType(HouseCard);
 }
+function hasText(value: string) {
+  return (
+    renderer!.root.findAll(node => node.props.children === value).length > 0
+  );
+}
 async function selectHouse(id = 'house-a') {
   await act(async () => {
     cards()[0].props.handleSelectHouse(id);
@@ -229,6 +236,159 @@ test('requires a valid selected house before sending a quote request', async () 
   await selectHouse('unknown-house');
   await act(async () => {
     await button().props.onPress();
+  });
+  expect(mutation).not.toHaveBeenCalled();
+});
+
+test('shows loading without an empty state or quote action until houses are available', async () => {
+  const pending = deferred<AxiosResponse>();
+  loadHouses.mockReturnValueOnce(pending.promise);
+  await renderScreen();
+  expect(
+    renderer!.root.findByProps({ testID: 'houses-loading' }),
+  ).toBeDefined();
+  expect(hasText('No houses yet')).toBe(false);
+  expect(
+    renderer!.root.findAllByProps({ testID: 'request-quote' }),
+  ).toHaveLength(0);
+  await act(async () => {
+    pending.resolve(response(loadHouses.mock.calls[0][0], houses));
+  });
+  expect(cards()).toHaveLength(2);
+  expect(button().props.disabled).toBe(true);
+});
+
+test('an empty list opens house creation once and returning preserves the selected package and price', async () => {
+  loadHouses.mockImplementationOnce(async config => response(config, []));
+  await renderScreen();
+  expect(hasText('No houses yet')).toBe(true);
+  expect(
+    renderer!.root.findAllByProps({ testID: 'request-quote' }),
+  ).toHaveLength(0);
+  const press = renderer!.root.findByProps({ testID: 'quote-add-house' }).props
+    .onPress;
+  await act(async () => {
+    press();
+    press();
+  });
+  expect(mockNavigation.navigate).toHaveBeenCalledTimes(1);
+  expect(mockNavigation.navigate).toHaveBeenCalledWith('AddQuoteHouse');
+  await focusScreen(false);
+  await focusScreen(true);
+  expect(cards()).toHaveLength(2);
+  expect(hasText('No houses yet')).toBe(false);
+  await selectHouse();
+  await act(async () => {
+    await button().props.onPress();
+  });
+  expect(JSON.parse(mutation.mock.calls[0][0].data as string)).toEqual(
+    route.params.packageInfo,
+  );
+  expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+});
+
+test('returning from a cancelled house form keeps the quote on the empty state', async () => {
+  loadHouses.mockImplementation(async config => response(config, []));
+  await renderScreen();
+  await act(async () => {
+    renderer!.root.findByProps({ testID: 'quote-add-house' }).props.onPress();
+  });
+  await focusScreen(false);
+  await focusScreen(true);
+  expect(hasText('No houses yet')).toBe(true);
+  expect(
+    renderer!.root.findByProps({ testID: 'quote-add-house' }),
+  ).toBeDefined();
+  expect(mutation).not.toHaveBeenCalled();
+  expect(mockNavigation.goBack).not.toHaveBeenCalled();
+});
+
+test('a connection error offers retry without claiming the user has no houses', async () => {
+  loadHouses.mockRejectedValueOnce(
+    new AxiosError('Network unavailable', 'ERR_NETWORK'),
+  );
+  await renderScreen();
+  expect(hasText('Unable to connect. Please try again later.')).toBe(true);
+  expect(hasText('No houses yet')).toBe(false);
+  expect(cards()).toHaveLength(0);
+  expect(
+    renderer!.root.findAllByProps({ testID: 'quote-add-house' }),
+  ).toHaveLength(0);
+  const pending = deferred<AxiosResponse>();
+  loadHouses.mockReturnValueOnce(pending.promise);
+  const retry = renderer!.root.findByProps({ testID: 'houses-retry' }).props
+    .onPress;
+  await act(async () => {
+    retry();
+    retry();
+  });
+  expect(loadHouses).toHaveBeenCalledTimes(2);
+  expect(
+    renderer!.root.findByProps({ testID: 'houses-loading' }),
+  ).toBeDefined();
+  await act(async () => {
+    pending.resolve(response(loadHouses.mock.calls[1][0], houses));
+  });
+  expect(cards()).toHaveLength(2);
+  expect(
+    renderer!.root.findAllByProps({ testID: 'houses-retry' }),
+  ).toHaveLength(0);
+});
+
+test.each([null, {}, [null], [{ name: 'Missing identifier' }]])(
+  'a malformed house response offers retry: %j',
+  async data => {
+    loadHouses.mockImplementationOnce(async config => response(config, data));
+    await renderScreen();
+    expect(hasText('Unable to load your houses. Please try again.')).toBe(true);
+    expect(
+      renderer!.root.findByProps({ testID: 'houses-retry' }),
+    ).toBeDefined();
+    expect(hasText('No houses yet')).toBe(false);
+  },
+);
+
+test('a response from an abandoned load cannot replace houses after returning', async () => {
+  const pending = deferred<AxiosResponse>();
+  loadHouses.mockReturnValueOnce(pending.promise);
+  await renderScreen();
+  await focusScreen(false);
+  await focusScreen(true);
+  expect(cards()).toHaveLength(2);
+  await act(async () => {
+    pending.resolve(response(loadHouses.mock.calls[0][0], []));
+  });
+  expect(cards()).toHaveLength(2);
+  expect(hasText('No houses yet')).toBe(false);
+});
+
+test('a house response belonging to the previous session is ignored', async () => {
+  const pending = deferred<AxiosResponse>();
+  loadHouses.mockReturnValueOnce(pending.promise);
+  await renderScreen();
+  AuthSessionService.beginAuthentication();
+  await act(async () => {
+    pending.resolve(response(loadHouses.mock.calls[0][0], houses));
+  });
+  expect(cards()).toHaveLength(0);
+  expect(mockNavigation.navigate).not.toHaveBeenCalled();
+});
+
+test('a failed refresh hides cached houses and prevents submitting a stale selection', async () => {
+  await renderScreen();
+  await selectHouse();
+  const press = button().props.onPress;
+  loadHouses.mockRejectedValueOnce(
+    new AxiosError('Network unavailable', 'ERR_NETWORK'),
+  );
+  await focusScreen(false);
+  await focusScreen(true);
+  expect(cards()).toHaveLength(0);
+  expect(
+    renderer!.root.findAllByProps({ testID: 'request-quote' }),
+  ).toHaveLength(0);
+  await act(async () => {
+    await press();
   });
   expect(mutation).not.toHaveBeenCalled();
 });

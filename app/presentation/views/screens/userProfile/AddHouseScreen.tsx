@@ -1,8 +1,9 @@
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { NavigationProp, ParamListBase } from '@react-navigation/native';
 import CleaningBackground from '../../components/CleaningBackground';
 import {
   Image,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,17 +19,10 @@ import { useActionSheet } from '@expo/react-native-action-sheet';
 import TopNotification, {
   TopNotificationHandle,
 } from '../../components/overlays/TopNotification';
-import { useRef } from 'react';
-import { CamaraAdapter } from '../../../../infrastructure';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CamaraAdapter } from '../../../../infrastructure/adapters/camara.adapter';
+import { AuthSessionService } from '../../../../infrastructure/services/auth/auth-session.service';
 import { colors } from '../../../theme/colors';
-
-//* tipiado.
-import type { ProfileStackParamList } from '../../../../domain';
-
-type NavigationProp = NativeStackNavigationProp<
-  ProfileStackParamList,
-  'AddHouse'
->;
 
 const CITIES_SC = [
   'Anderson',
@@ -45,23 +39,58 @@ const CITIES_SC = [
   'Williamston',
 ] as const;
 
-const AddHouseScreen = () => {
-  const navigation = useNavigation<NavigationProp>();
+const AddHouseScreen = ({
+  returnOnSave = false,
+}: {
+  returnOnSave?: boolean;
+}) => {
+  const navigation = useNavigation<NavigationProp<ParamListBase>>();
   const {
     fieldValue,
     setFieldValue,
     handleChangeField,
     changes,
     saveChanges,
-    setChanges,
     photo,
     setPhoto,
   } = AddHouseViewModel();
 
   const { showActionSheetWithOptions } = useActionSheet();
   const notifRef = useRef<TopNotificationHandle>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const savingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const scopeRef = useRef<{ active: boolean; sessionVersion: number } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      const scope = {
+        active: true,
+        sessionVersion: AuthSessionService.getVersion(),
+      };
+      scopeRef.current = scope;
+      return () => {
+        scope.active = false;
+      };
+    }, []),
+  );
 
   const openCitySheet = () => {
+    const scope = scopeRef.current;
+    if (
+      !scope?.active ||
+      savingRef.current ||
+      !AuthSessionService.isCurrent(scope.sessionVersion)
+    )
+      return;
     const options = ['Cancel', ...CITIES_SC];
     showActionSheetWithOptions(
       {
@@ -70,6 +99,12 @@ const AddHouseScreen = () => {
         title: 'Select city',
       },
       buttonIndex => {
+        if (
+          !scope.active ||
+          scopeRef.current !== scope ||
+          !AuthSessionService.isCurrent(scope.sessionVersion)
+        )
+          return;
         if (buttonIndex != null && buttonIndex > 0) {
           const city = CITIES_SC[buttonIndex - 1];
           handleChangeField(city, 'city');
@@ -83,18 +118,87 @@ const AddHouseScreen = () => {
     string.normalize('NFC').replace(/[^\p{L}\p{N} \.,'\/\-&#]/gu, '');
 
   const onSave = async () => {
-    const result = await saveChanges();
-    if (!result.success)
-      return notifRef.current?.show(result.message!, 'error');
-
-    notifRef.current?.show('House saved successfully', 'success');
-    setChanges(false);
-    setFieldValue(() => ({ ...INITIAL_HOUSE_STATE }));
+    const scope = scopeRef.current;
+    if (
+      savingRef.current ||
+      !changes ||
+      !scope?.active ||
+      !navigation.isFocused() ||
+      !AuthSessionService.isCurrent(scope.sessionVersion)
+    )
+      return;
+    savingRef.current = true;
+    setIsSaving(true);
+    const canUseResponse = () =>
+      mountedRef.current &&
+      scope.active &&
+      scopeRef.current === scope &&
+      navigation.isFocused() &&
+      AuthSessionService.isCurrent(scope.sessionVersion);
+    try {
+      const result = await saveChanges(scope.sessionVersion);
+      if (!canUseResponse()) return;
+      if (!result.success) {
+        notifRef.current?.show(
+          result.message || 'Unable to save your house. Please try again.',
+          'error',
+        );
+        return;
+      }
+      if (returnOnSave) {
+        scope.active = false;
+        Alert.alert(
+          'House saved',
+          result.warning || 'Your house has been saved.',
+        );
+        navigation.goBack();
+        return;
+      }
+      if (result.warning) Alert.alert('House saved', result.warning);
+      else notifRef.current?.show('House saved successfully', 'success');
+      setFieldValue({ ...INITIAL_HOUSE_STATE });
+      setPhoto(undefined);
+    } catch {
+      if (canUseResponse())
+        notifRef.current?.show(
+          'Unable to save your house. Please try again.',
+          'error',
+        );
+    } finally {
+      savingRef.current = false;
+      if (mountedRef.current) setIsSaving(false);
+    }
   };
 
   const takePicture = async () => {
-    const selectPhoto = await CamaraAdapter.getPicturesFromLibrary(1);
-    setPhoto(selectPhoto?.[0]);
+    const scope = scopeRef.current;
+    if (!scope?.active || savingRef.current) return;
+    try {
+      const selectPhoto = await CamaraAdapter.getPicturesFromLibrary(1);
+      if (
+        scope.active &&
+        scopeRef.current === scope &&
+        !savingRef.current &&
+        AuthSessionService.isCurrent(scope.sessionVersion)
+      )
+        setPhoto(selectPhoto?.[0]);
+    } catch {
+      if (
+        scope.active &&
+        scopeRef.current === scope &&
+        AuthSessionService.isCurrent(scope.sessionVersion)
+      )
+        notifRef.current?.show(
+          'Unable to select a photo. Please try again.',
+          'error',
+        );
+    }
+  };
+
+  const handleGoBack = () => {
+    if (!scopeRef.current?.active || !navigation.isFocused()) return;
+    scopeRef.current.active = false;
+    navigation.goBack();
   };
 
   return (
@@ -102,7 +206,9 @@ const AddHouseScreen = () => {
       <CleaningBackground />
       <View style={styles.container}>
         <TouchableOpacity
-          onPress={() => navigation.goBack()}
+          onPress={handleGoBack}
+          testID="add-house-back"
+          accessibilityLabel="Go back"
           style={styles.backButton}
         >
           <Text style={styles.backText}>‹</Text>
@@ -117,6 +223,7 @@ const AddHouseScreen = () => {
           <View style={styles.optionsContainer}>
             <InputCustom
               title="*House name"
+              editable={!isSaving}
               value={fieldValue.houseName}
               onChangeText={value => {
                 handleChangeField(sanitizeStreet(value), 'houseName');
@@ -127,6 +234,7 @@ const AddHouseScreen = () => {
               <Text style={styles.titleAddress}>*Address</Text>
               <InputCustom
                 title="*Street"
+                editable={!isSaving}
                 value={fieldValue.street}
                 onChangeText={value => {
                   handleChangeField(sanitizeStreet(value), 'street');
@@ -135,12 +243,13 @@ const AddHouseScreen = () => {
 
               <InputCustom
                 title="Street 2 (or leave blank)"
+                editable={!isSaving}
                 value={fieldValue.complementStreet}
                 onChangeText={value => {
                   handleChangeField(sanitizeStreet(value), 'complementStreet');
                 }}
               />
-              <View style={{ width: '100%', position: 'relative' }}>
+              <View style={styles.cityContainer}>
                 <InputCustom
                   title="*City"
                   value={fieldValue.city}
@@ -149,18 +258,15 @@ const AddHouseScreen = () => {
                 />
                 <Pressable
                   onPress={openCitySheet}
+                  disabled={isSaving}
+                  testID="add-house-city"
                   style={StyleSheet.absoluteFillObject}
                   android_ripple={{ color: '#00000011', borderless: false }}
                 />
               </View>
 
-              <View
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                }}
-              >
-                <View style={{ width: '35%' }}>
+              <View style={styles.stateZipRow}>
+                <View style={styles.stateContainer}>
                   <InputCustom
                     title="*State"
                     value={fieldValue.state}
@@ -168,9 +274,10 @@ const AddHouseScreen = () => {
                     onChangeText={() => {}}
                   />
                 </View>
-                <View style={{ width: '59%' }}>
+                <View style={styles.zipContainer}>
                   <InputCustom
                     title="*Zip code"
+                    editable={!isSaving}
                     value={fieldValue.zipcode}
                     onChangeText={value => {
                       handleChangeField(
@@ -182,13 +289,15 @@ const AddHouseScreen = () => {
                 </View>
               </View>
             </View>
-            <View style={{ paddingHorizontal: 20, alignSelf: 'flex-start' }}>
+            <View style={styles.photoLabelContainer}>
               <Text style={styles.titlePhoto}>Photo of the house</Text>
             </View>
 
             {!photo && (
               <TouchableOpacity
                 onPress={takePicture}
+                disabled={isSaving}
+                testID="add-house-photo"
                 style={styles.buttomPhoto}
               >
                 <Text style={styles.textButtomPhoto}>Tap to add photo</Text>
@@ -200,6 +309,7 @@ const AddHouseScreen = () => {
                 <Image source={{ uri: photo.uri }} style={styles.image} />
                 <TouchableOpacity
                   onPress={takePicture}
+                  disabled={isSaving}
                   style={styles.anotherImageButtom}
                 >
                   <Text style={styles.textAnotherImageButtom}>
@@ -211,23 +321,25 @@ const AddHouseScreen = () => {
 
             <TouchableOpacity
               onPress={onSave}
+              testID="save-house"
+              accessibilityRole="button"
+              accessibilityState={{
+                disabled: !changes || isSaving,
+                busy: isSaving,
+              }}
               style={[
                 styles.saveButton,
-                {
-                  backgroundColor: changes
-                    ? colors.principalGreen
-                    : colors.bgInactive,
-                },
+                (!changes || isSaving) && styles.saveButtonDisabled,
               ]}
-              disabled={!changes}
+              disabled={!changes || isSaving}
             >
               <Text
                 style={[
                   styles.saveText,
-                  { color: changes ? 'black' : colors.itemInactive },
+                  (!changes || isSaving) && styles.saveTextDisabled,
                 ]}
               >
-                Save
+                {isSaving ? 'Saving...' : 'Save'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -238,6 +350,13 @@ const AddHouseScreen = () => {
 };
 
 const styles = StyleSheet.create({
+  cityContainer: { width: '100%', position: 'relative' },
+  stateZipRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  stateContainer: { width: '35%' },
+  zipContainer: { width: '59%' },
+  photoLabelContainer: { paddingHorizontal: 20, alignSelf: 'flex-start' },
+  saveButtonDisabled: { backgroundColor: colors.bgInactive },
+  saveTextDisabled: { color: colors.itemInactive },
   container: {
     display: 'flex',
     flex: 1,
