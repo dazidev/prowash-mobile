@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { AuthService } from '../../../infrastructure';
+import { AuthService } from '../../../infrastructure/services/auth/auth.service';
+import { AuthSessionService } from '../../../infrastructure/services/auth/auth-session.service';
 import { useAuth } from '../../hooks/auth/useAuth';
 
 import type { AuthCredentials } from '../../../domain';
@@ -10,7 +11,7 @@ export interface HandleLoginResponse {
 }
 
 export const LoginViewModel = () => {
-  const { loginUser, requireEmailVerification } = useAuth();
+  const { startSession } = useAuth();
   const [credentials, setCredentials] = useState<AuthCredentials>({
     email: '',
     password: '',
@@ -57,7 +58,16 @@ export const LoginViewModel = () => {
       );
       return;
     }
-    const response = await AuthService.login(email, password);
+    const sessionVersion = AuthSessionService.beginAuthentication();
+
+    if (sessionVersion === null) {
+      setError('Please wait for sign-out to finish and try again.');
+      return;
+    }
+
+    const response = await AuthService.login(email, password, sessionVersion);
+
+    if (!AuthSessionService.isCurrent(sessionVersion)) return;
 
     if (!response.success) {
       setError(`${response.message}`);
@@ -68,13 +78,11 @@ export const LoginViewModel = () => {
       const user = response.data.user;
       const tokens = response.data.tokens;
 
-      if (!user.isEmailVerified) {
-        await requireEmailVerification(user, tokens);
-        await AuthService.sendEmailCode();
-        return;
-      }
+      const started = await startSession(user, tokens, sessionVersion);
 
-      await loginUser(user, tokens);
+      if (started && !user.isEmailVerified) {
+        await AuthService.sendEmailCode(sessionVersion);
+      }
       return;
     }
 

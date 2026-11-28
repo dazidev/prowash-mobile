@@ -8,12 +8,12 @@ import React, {
 
 import { AuthContext } from './AuthContext';
 
-import {
-  AuthService,
-  TokenService,
-  AuthEventService,
-  PushNotificationService,
-} from '../../infrastructure';
+import { AuthService } from '../../infrastructure/services/auth/auth.service';
+import { TokenService } from '../../infrastructure/services/auth/token.service';
+import { AuthEventService } from '../../infrastructure/services/auth/auth-event.service';
+import { AuthSessionService } from '../../infrastructure/services/auth/auth-session.service';
+import { PushNotificationService } from '../../infrastructure/services/push/push-notification.service';
+import { getPendingRefreshToken } from '../../infrastructure/config/axios.config';
 
 import type { AuthStatus, AuthTokens, User } from '../../domain';
 import { usePushRegistration } from '../hooks/push/usePushRegistration';
@@ -22,6 +22,9 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
   const [status, setStatus] = useState<AuthStatus>('checking');
   const [tokens, setTokens] = useState<AuthTokens | undefined>(undefined);
   const [user, setUser] = useState<User | undefined>(undefined);
+  const authStateRef = useRef<{ status: AuthStatus; user?: User }>({
+    status: 'checking',
+  });
 
   const { stopPushRegistration } = usePushRegistration(status, user?.id);
   const logoutTaskRef = useRef<Promise<void> | null>(null);
@@ -32,12 +35,29 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
         return logoutTaskRef.current;
       }
 
+      const pendingRefreshToken = getPendingRefreshToken(
+        AuthSessionService.getVersion(),
+      );
+      const logoutVersion = AuthSessionService.beginLogout();
+      const storedRefreshToken = TokenService.getRefreshToken();
+      const clearingTokens = TokenService.clearTokens(logoutVersion);
+
+      authStateRef.current = { status: 'unauthenticated' };
+      setUser(undefined);
+      setTokens(undefined);
+      setStatus('unauthenticated');
+
       const task = (async () => {
         try {
-          await stopPushRegistration();
+          const [storedToken] = await Promise.all([
+            storedRefreshToken,
+            clearingTokens,
+            stopPushRegistration(),
+          ]);
+          const refreshedToken = await pendingRefreshToken;
 
           if (revokeSession) {
-            const refreshToken = await TokenService.getRefreshToken();
+            const refreshToken = refreshedToken ?? storedToken;
 
             if (refreshToken) {
               const response = await AuthService.logout(refreshToken);
@@ -51,26 +71,24 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
           console.warn('Unable to complete the remote logout.');
         } finally {
           try {
-            await PushNotificationService.deleteDeviceToken();
+            await clearingTokens;
           } catch {
-            console.warn('Unable to delete the push token.');
+            console.warn('Unable to clear stored authentication tokens.');
           }
 
           try {
-            await TokenService.clearTokens();
+            await PushNotificationService.deleteDeviceToken();
           } catch {
-            console.warn('Unable to clear stored authentication tokens.');
+            console.warn('Unable to delete the push token.');
           } finally {
-            setUser(undefined);
-            setTokens(undefined);
-            setStatus('unauthenticated');
+            AuthSessionService.completeLogout(logoutVersion);
           }
         }
       })();
 
       logoutTaskRef.current = task;
 
-      void task.then(
+      task.then(
         () => {
           logoutTaskRef.current = null;
         },
@@ -88,17 +106,74 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
 
   const logoutUser = useCallback(() => endSession(true), [endSession]);
 
+  const startSession = useCallback(
+    async (
+      nextUser: User,
+      nextTokens: AuthTokens,
+      sessionVersion: number,
+    ): Promise<boolean> => {
+      const saved = await TokenService.saveTokens(
+        nextTokens.access,
+        nextTokens.refresh,
+        sessionVersion,
+      );
+
+      if (!saved || !AuthSessionService.isCurrent(sessionVersion)) return false;
+
+      const nextStatus = nextUser.isEmailVerified
+        ? 'authenticated'
+        : 'needs-email-verification';
+
+      authStateRef.current = { status: nextStatus, user: nextUser };
+      setTokens(nextTokens);
+      setUser(nextUser);
+      setStatus(nextStatus);
+
+      return true;
+    },
+    [],
+  );
+
+  const completeEmailVerification = useCallback(
+    (userId: string, sessionVersion: number): boolean => {
+      const current = authStateRef.current;
+
+      if (
+        !AuthSessionService.isCurrent(sessionVersion) ||
+        current.status !== 'needs-email-verification' ||
+        current.user?.id !== userId
+      ) {
+        return false;
+      }
+
+      const verifiedUser = { ...current.user, isEmailVerified: true };
+
+      authStateRef.current = { status: 'authenticated', user: verifiedUser };
+      setUser(verifiedUser);
+      setStatus('authenticated');
+
+      return true;
+    },
+    [],
+  );
+
   const checkAuthStatus = useCallback(async () => {
+    const sessionVersion = AuthSessionService.getVersion();
+
     try {
       const accessToken = await TokenService.getAccessToken();
       const refreshToken = await TokenService.getRefreshToken();
+
+      if (!AuthSessionService.isCurrent(sessionVersion)) return;
 
       if (!accessToken || !refreshToken) {
         await logoutLocal();
         return;
       }
 
-      const response = await AuthService.checkStatus();
+      const response = await AuthService.checkStatus(sessionVersion);
+
+      if (!AuthSessionService.isCurrent(sessionVersion)) return;
 
       if (!response.success || !response.data) {
         await logoutLocal();
@@ -110,24 +185,29 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
       const currentAccessToken = await TokenService.getAccessToken();
       const currentRefreshToken = await TokenService.getRefreshToken();
 
+      if (!AuthSessionService.isCurrent(sessionVersion)) return;
+
       if (!currentAccessToken || !currentRefreshToken) {
         await logoutLocal();
         return;
       }
 
+      const nextStatus = checkedUser.isEmailVerified
+        ? 'authenticated'
+        : 'needs-email-verification';
+
+      authStateRef.current = { status: nextStatus, user: checkedUser };
       setUser(checkedUser);
       setTokens({
         access: currentAccessToken,
         refresh: currentRefreshToken,
       });
 
-      setStatus(
-        checkedUser.isEmailVerified
-          ? 'authenticated'
-          : 'needs-email-verification',
-      );
+      setStatus(nextStatus);
     } catch (error) {
-      await logoutLocal();
+      if (AuthSessionService.isCurrent(sessionVersion)) {
+        await logoutLocal();
+      }
     }
   }, [logoutLocal]);
 
@@ -150,9 +230,9 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
         status,
         tokens,
         user,
-        setStatus,
-        setTokens,
         setUser,
+        startSession,
+        completeEmailVerification,
         logoutUser,
       }}
     >

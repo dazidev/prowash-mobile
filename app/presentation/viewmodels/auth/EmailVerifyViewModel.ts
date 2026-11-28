@@ -1,13 +1,16 @@
-import { useState, useRef, useContext } from 'react';
+import { useState, useRef, useContext, useEffect } from 'react';
 import { TextInput } from 'react-native';
-import { AuthService } from '../../../infrastructure';
+import { AuthService } from '../../../infrastructure/services/auth/auth.service';
+import { AuthSessionService } from '../../../infrastructure/services/auth/auth-session.service';
 
 //* tipiados.
 import type { TemplateCodeInterface } from '../../../domain';
 import { AuthContext } from '../../context/AuthContext';
 
 export const useEmailVerifyViewModel = () => {
-  const { user, setUser, setStatus } = useContext(AuthContext);
+  const { user, completeEmailVerification } = useContext(AuthContext);
+  const mountedRef = useRef(true);
+  const confirmingRef = useRef(false);
   const resendingRef = useRef(false);
   const [timecode, setTimecode] = useState<number>(0);
   const [error, setError] = useState<string>('');
@@ -33,6 +36,14 @@ export const useEmailVerifyViewModel = () => {
   const input3 = useRef<TextInput | null>(null);
   const input4 = useRef<TextInput | null>(null);
 
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const verifyNumberCode = (value: string): boolean => {
     return value === '' || /^[0-9]$/.test(value);
   };
@@ -57,9 +68,13 @@ export const useEmailVerifyViewModel = () => {
 
     resendingRef.current = true;
     setError('');
+    const sessionVersion = AuthSessionService.getVersion();
 
     try {
-      const response = await AuthService.sendEmailCode();
+      const response = await AuthService.sendEmailCode(sessionVersion);
+
+      if (!mountedRef.current || !AuthSessionService.isCurrent(sessionVersion))
+        return;
 
       if (!response.success) {
         setError(response.message ?? 'Unable to resend the verification code.');
@@ -68,33 +83,46 @@ export const useEmailVerifyViewModel = () => {
 
       setTimecode(60);
     } catch {
-      setError('Unable to resend the verification code. Please try again.');
+      if (mountedRef.current && AuthSessionService.isCurrent(sessionVersion)) {
+        setError('Unable to resend the verification code. Please try again.');
+      }
     } finally {
       resendingRef.current = false;
     }
   };
 
   const handleConfirm = async () => {
+    if (confirmingRef.current || !user?.id) return;
+
+    const sessionVersion = AuthSessionService.getVersion();
     const stringCode = `${code.param1}${code.param2}${code.param3}${code.param4}`;
     const numberCode = Number(stringCode);
 
     if (stringCode.length === 4 && numberCode >= 1000 && numberCode <= 9999) {
-      const response = await AuthService.confirmCode(stringCode);
+      confirmingRef.current = true;
 
-      if (response.success === false) {
-        setError(`${response.message}`);
-        return;
+      try {
+        const response = await AuthService.confirmCode(
+          stringCode,
+          sessionVersion,
+        );
+
+        if (
+          !mountedRef.current ||
+          !AuthSessionService.isCurrent(sessionVersion)
+        )
+          return;
+
+        if (!response.success) {
+          setError(`${response.message}`);
+          return;
+        }
+
+        setError('');
+        completeEmailVerification(user.id, sessionVersion);
+      } finally {
+        confirmingRef.current = false;
       }
-
-      if (user) {
-        setUser({
-          ...user,
-          isEmailVerified: true,
-        });
-      }
-
-      setError('');
-      setStatus('authenticated');
       return;
     }
 

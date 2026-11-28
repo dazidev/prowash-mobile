@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { Alert } from 'react-native';
 
-import { AuthService } from '../../../infrastructure';
+import { AuthService } from '../../../infrastructure/services/auth/auth.service';
+import { AuthSessionService } from '../../../infrastructure/services/auth/auth-session.service';
 import { useAuth } from '../../hooks/auth/useAuth';
 
 import type {
@@ -10,7 +11,7 @@ import type {
 } from '../../../domain';
 
 export const useRegisterViewModel = () => {
-  const { requireEmailVerification } = useAuth();
+  const { startSession } = useAuth();
   const submittingRef = useRef(false);
 
   const [user, setUser] = useState<UserRegisterInterface>({
@@ -125,11 +126,26 @@ export const useRegisterViewModel = () => {
       return;
     }
 
+    const sessionVersion = AuthSessionService.beginAuthentication();
+
+    if (sessionVersion === null) {
+      handleValidation(
+        'error',
+        'Please wait for sign-out to finish and try again.',
+      );
+      return;
+    }
+
     submittingRef.current = true;
     setIsLoading(true);
 
     try {
-      const registration = await AuthService.registerUser(userBody);
+      const registration = await AuthService.registerUser(
+        userBody,
+        sessionVersion,
+      );
+
+      if (!AuthSessionService.isCurrent(sessionVersion)) return;
 
       if (!registration.success || !registration.data) {
         handleValidation(
@@ -139,7 +155,13 @@ export const useRegisterViewModel = () => {
         return;
       }
 
-      const login = await AuthService.login(userBody.email, userBody.password);
+      const login = await AuthService.login(
+        userBody.email,
+        userBody.password,
+        sessionVersion,
+      );
+
+      if (!AuthSessionService.isCurrent(sessionVersion)) return;
 
       if (!login.success || !login.data) {
         handleValidation(
@@ -149,9 +171,17 @@ export const useRegisterViewModel = () => {
         return;
       }
 
-      await requireEmailVerification(login.data.user, login.data.tokens);
+      const started = await startSession(
+        login.data.user,
+        login.data.tokens,
+        sessionVersion,
+      );
 
-      const codeResponse = await AuthService.sendEmailCode();
+      if (!started) return;
+
+      const codeResponse = await AuthService.sendEmailCode(sessionVersion);
+
+      if (!AuthSessionService.isCurrent(sessionVersion)) return;
 
       if (!codeResponse.success) {
         Alert.alert(
@@ -161,6 +191,8 @@ export const useRegisterViewModel = () => {
         );
       }
     } catch {
+      if (!AuthSessionService.isCurrent(sessionVersion)) return;
+
       handleValidation(
         'error',
         'Unable to complete registration. If your account was created, use Log In to continue.',

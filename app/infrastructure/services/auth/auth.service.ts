@@ -1,6 +1,5 @@
-import axios from 'axios';
-
 import { api, refreshMobileSession } from '../../config/axios.config';
+import { AuthSessionService } from './auth-session.service';
 
 import {
   ServiceResponse,
@@ -16,11 +15,13 @@ import { handleApiError } from '../../../shared';
 export class AuthService {
   static async registerUser(
     user: UserRegisterInterface,
+    sessionVersion: number,
   ): Promise<ServiceResponse<UserRegisterResponse>> {
     try {
       const response = await api.post<UserRegisterResponse>(
         '/api/auth/register',
         user,
+        { authSessionVersion: sessionVersion },
       );
 
       return {
@@ -32,9 +33,13 @@ export class AuthService {
     }
   }
 
-  static async sendEmailCode(): Promise<ServiceResponse<undefined>> {
+  static async sendEmailCode(
+    sessionVersion = AuthSessionService.getVersion(),
+  ): Promise<ServiceResponse<undefined>> {
     try {
-      await api.post('/api/auth/send-email-code');
+      await api.post('/api/auth/send-email-code', undefined, {
+        authSessionVersion: sessionVersion,
+      });
 
       return {
         success: true,
@@ -45,9 +50,18 @@ export class AuthService {
     }
   }
 
-  static async confirmCode(code: string): Promise<ServiceResponse<undefined>> {
+  static async confirmCode(
+    code: string,
+    sessionVersion: number,
+  ): Promise<ServiceResponse<undefined>> {
     try {
-      await api.post('/api/auth/verify-email-code', { code });
+      await api.post(
+        '/api/auth/verify-email-code',
+        { code },
+        {
+          authSessionVersion: sessionVersion,
+        },
+      );
       return {
         success: true,
       };
@@ -59,16 +73,24 @@ export class AuthService {
   static async login(
     email: string,
     password: string,
+    sessionVersion: number,
   ): Promise<ServiceResponse<UserLoginResponse>> {
-    const deviceId = await DeviceService.getOrCreateDeviceId();
-    const deviceInfo = await DeviceService.getDeviceInfo();
     try {
-      const response = await api.post('/api/auth/login-mobile', {
-        email,
-        password,
-        deviceId,
-        deviceInfo,
-      });
+      const deviceId = await DeviceService.getOrCreateDeviceId();
+      const deviceInfo = await DeviceService.getDeviceInfo();
+
+      AuthSessionService.assertCurrent(sessionVersion);
+
+      const response = await api.post(
+        '/api/auth/login-mobile',
+        {
+          email,
+          password,
+          deviceId,
+          deviceInfo,
+        },
+        { authSessionVersion: sessionVersion },
+      );
 
       return {
         success: true,
@@ -104,9 +126,13 @@ export class AuthService {
     }
   }
 
-  static async checkStatus(): Promise<ServiceResponse<User>> {
+  static async checkStatus(
+    sessionVersion: number,
+  ): Promise<ServiceResponse<User>> {
     try {
-      const response = await api.get<User>('/api/auth/check-status');
+      const response = await api.get<User>('/api/auth/check-status', {
+        authSessionVersion: sessionVersion,
+      });
 
       return {
         success: true,
