@@ -35,7 +35,6 @@ const QuotePushContext = createContext<QuotePushContextValue | undefined>(
   undefined,
 );
 
-// Conserva el resultado si el proveedor vuelve a montarse.
 let initialNotificationPromise:
   | ReturnType<typeof getInitialNotification>
   | undefined;
@@ -71,7 +70,7 @@ export function QuotePushProvider({ children }: PropsWithChildren) {
 
   const requestOpenQuote = useCallback(
     async (event: QuotePushEvent): Promise<void> => {
-      if (Platform.OS !== 'android') {
+      if (Platform.OS !== 'android' && Platform.OS !== 'ios') {
         return;
       }
 
@@ -85,8 +84,6 @@ export function QuotePushProvider({ children }: PropsWithChildren) {
         }
       } catch {
         console.warn('Unable to persist the pending notification.');
-
-        // Conservamos la intención durante esta ejecución.
         setPendingEvent(event);
       }
     },
@@ -109,7 +106,7 @@ export function QuotePushProvider({ children }: PropsWithChildren) {
   );
 
   useEffect(() => {
-    if (Platform.OS !== 'android') {
+    if (Platform.OS !== 'android' && Platform.OS !== 'ios') {
       return;
     }
 
