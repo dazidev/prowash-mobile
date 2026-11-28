@@ -9,19 +9,18 @@ import {
 import CleaningBackground from '../../components/CleaningBackground';
 import { ServiceCard } from '../../components/services/ServiceCard';
 import { CatalogService } from '../../../../infrastructure/services/catalog/catalog.service';
-import {
+import type {
   PackageInfo,
   PackageResponse,
   ServicesStackParamList,
 } from '../../../../domain';
 import { colors } from '../../../theme/colors';
 import { useFocusEffect } from '@react-navigation/native';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 type Props = NativeStackScreenProps<ServicesStackParamList, 'Services'>;
 
 export const ServicesScreen = ({ navigation }: Props) => {
-  const [option, setOption] = useState<'packages' | 'services'>('packages');
   const [data, setData] = useState<PackageResponse[]>();
 
   useFocusEffect(
@@ -45,47 +44,35 @@ export const ServicesScreen = ({ navigation }: Props) => {
   return (
     <>
       <CleaningBackground />
-      <View style={{ width: 'auto', marginTop: 70 }}>
+      <View style={styles.selectorContainer}>
         <View style={styles.mainToggle}>
-          <TouchableOpacity
-            style={[
-              styles.toggle,
-              option === 'packages'
-                ? { backgroundColor: colors.principalWhite }
-                : {},
-            ]}
+          <View
+            accessible
+            accessibilityRole="tab"
+            accessibilityLabel="Packages"
+            accessibilityState={{ selected: true }}
+            style={[styles.toggle, styles.activeToggle]}
           >
-            <Text
-              style={[
-                styles.textToggle,
-                option === 'packages' ? {} : { color: colors.principalWhite },
-              ]}
-            >
-              Packages
-            </Text>
-          </TouchableOpacity>
+            <Text style={styles.textToggle}>Packages</Text>
+          </View>
           <TouchableOpacity
-            style={[
-              styles.toggle,
-              option === 'services'
-                ? { backgroundColor: colors.principalWhite }
-                : {},
-            ]}
+            accessible
+            accessibilityRole="tab"
+            accessibilityLabel="Services, coming soon"
+            accessibilityState={{ disabled: true, selected: false }}
+            disabled
+            style={[styles.toggle, styles.disabledToggle]}
           >
-            <Text
-              style={[
-                styles.textToggle,
-                option === 'services' ? {} : { color: colors.principalWhite },
-              ]}
-            >
+            <Text style={[styles.textToggle, styles.inactiveToggleText]}>
               Services
             </Text>
+            <Text style={styles.comingSoonText}>Coming soon</Text>
           </TouchableOpacity>
         </View>
       </View>
       <ScrollView
         style={styles.container}
-        contentContainerStyle={{ paddingBottom: 120 }}
+        contentContainerStyle={styles.scrollContent}
       >
         {data &&
           data.map(pack => (
@@ -101,6 +88,12 @@ export const ServicesScreen = ({ navigation }: Props) => {
 };
 
 const styles = StyleSheet.create({
+  selectorContainer: { width: 'auto', marginTop: 70 },
+  activeToggle: { backgroundColor: colors.principalWhite },
+  disabledToggle: { opacity: 0.6 },
+  inactiveToggleText: { color: colors.principalWhite },
+  comingSoonText: { color: colors.principalWhite, fontSize: 12, marginTop: 2 },
+  scrollContent: { paddingBottom: 120 },
   container: {
     flex: 1,
     flexDirection: 'column',
@@ -123,6 +116,8 @@ const styles = StyleSheet.create({
     fontSize: 20,
   },
   toggle: {
+    justifyContent: 'center',
+    alignItems: 'center',
     paddingVertical: 5,
     paddingHorizontal: 10,
     borderRadius: 15,
